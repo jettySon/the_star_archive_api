@@ -50,17 +50,8 @@ public final class ChartPreviewService {
     }
 
     public DateOnlyPreview dateOnly(LocalDate date, ZoneId zone) {
-        var windows = localDateWindows(date, zone.getRules());
-        if (windows.isEmpty()) {
-            throw new Rejection("NONEXISTENT_LOCAL_DATE", "The local date was skipped in this time zone.");
-        }
-
         var coverage = ephemeris.coverage();
-        if (windows.getFirst().fromInclusive().isBefore(coverage.fromInclusive())
-                || windows.getLast().toExclusive().isAfter(coverage.toExclusive())) {
-            throw outsideCoverage();
-        }
-
+        var windows = checkedWindows(date, zone, coverage);
         var instants = new ArrayList<Instant>();
         for (var window : windows) {
             for (Instant at = window.fromInclusive(); at.isBefore(window.toExclusive());
@@ -82,6 +73,24 @@ public final class ChartPreviewService {
                 .toList();
 
         return new DateOnlyPreview("DATE_ONLY", coverage, windows, SAMPLE_STEP_MINUTES, instants.size(), ranges);
+    }
+
+    public void validateDateOnly(LocalDate date, ZoneId zone) {
+        checkedWindows(date, zone, ephemeris.coverage());
+    }
+
+    private static List<TimeWindow> checkedWindows(LocalDate date, ZoneId zone, Coverage coverage) {
+        var windows = localDateWindows(date, zone.getRules());
+        if (windows.isEmpty()) {
+            throw new Rejection("NONEXISTENT_LOCAL_DATE", "The local date was skipped in this time zone.");
+        }
+
+        if (windows.getFirst().fromInclusive().isBefore(coverage.fromInclusive())
+                || windows.getLast().toExclusive().isAfter(coverage.toExclusive())) {
+            throw outsideCoverage();
+        }
+
+        return windows;
     }
 
     private static List<TimeWindow> localDateWindows(LocalDate date, ZoneRules rules) {

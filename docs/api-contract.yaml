@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: The Star Archive API
   version: 0.1.0-SNAPSHOT
-  description: Local astronomy, published symbolic knowledge and single-card tarot draws.
+  description: Local astronomy, approved symbolic knowledge, one-card tarot draws and rule-based readings.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -62,7 +62,7 @@ paths:
                         enum: [NOT_LOADED, PUBLISHED_AVAILABLE, UNAVAILABLE]
                       reading:
                         type: string
-                        const: NOT_IMPLEMENTED
+                        enum: [AWAITING_PUBLISHED_KNOWLEDGE, AVAILABLE, UNAVAILABLE]
                       externalGenerativeAi:
                         type: string
                         const: DISABLED
@@ -344,6 +344,64 @@ paths:
                   - properties:
                       code: {const: DRAW_ALREADY_SELECTED}
                       status: {const: 409}
+  /api/v1/readings:
+    post:
+      operationId: createReading
+      summary: Create or replay a deterministic one-card reading
+      description: >
+        Uses a confirmed draw and the active published knowledge release. Repeat the same request ID
+        and input to get the stored snapshot during the draw session lifetime.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadingRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadingOk'
+        '400':
+          description: Invalid reading, birth or reference time input
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '404':
+          description: Draw session unknown or expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '409':
+          description: Draw selection required or request ID already used with different input
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '503':
+          description: No active published release or the selected release cannot be verified
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+  /api/v1/readings/{readingId}:
+    get:
+      operationId: getReadingSnapshot
+      summary: Retrieve the stored reading without recalculating it
+      parameters:
+        - name: readingId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          $ref: '#/components/responses/ReadingOk'
+        '400':
+          description: Invalid reading ID
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '404':
+          description: Reading not present or expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
 components:
   parameters:
     TarotDrawSessionId:
@@ -365,6 +423,15 @@ components:
         pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
       example: '2024-03-21T12:00:00Z'
   responses:
+    ReadingOk:
+      description: A reading snapshot with symbolic evidence and computed facts
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReadingSnapshot'
     TarotDrawSessionOk:
       description: The current draw state
       headers:
@@ -891,3 +958,159 @@ components:
           $ref: '#/components/schemas/TarotMeaning/properties/cardId'
         orientation:
           $ref: '#/components/schemas/TarotMeaning/properties/orientation'
+    ReadingRequest:
+      type: object
+      additionalProperties: false
+      required: [requestId, drawSessionId, at]
+      properties:
+        requestId:
+          type: string
+          format: uuid
+          description: Client-generated UUID. It identifies the snapshot and is reused for retries.
+        drawSessionId: {type: string, format: uuid}
+        at:
+          $ref: '#/components/parameters/SkyTimestamp/schema'
+        question:
+          type: [string, 'null']
+          maxLength: 500
+          description: Optional private input used to infer the topic.
+        topic:
+          oneOf:
+            - $ref: '#/components/schemas/ReadingTopic'
+            - type: 'null'
+          description: Explicit topic overrides question classification.
+        birth:
+          oneOf:
+            - $ref: '#/components/schemas/ChartPreviewRequest'
+            - type: 'null'
+          description: A timed birth enables natal transits.
+    ReadingProblem:
+      allOf:
+        - $ref: '#/components/schemas/ApiProblem'
+        - properties:
+            validOffsets:
+              type: array
+              items: {type: string}
+    ReadingTopic:
+      type: string
+      enum: [GENERAL, ROMANCE, RECONNECTION, CAREER, MONEY, RELATIONSHIPS]
+    ReadingSnapshot:
+      type: object
+      additionalProperties: false
+      required: [readingId, expiresAt, referenceAt, topic, topicOrigin, birthTimePrecision, purpose, card,
+        versions, moon, transits, evidence, sources, sharedThemes, tensions, limitations, blocks]
+      properties:
+        readingId: {type: string, format: uuid}
+        expiresAt: {type: string, format: date-time}
+        referenceAt: {type: string, format: date-time}
+        topic:
+          $ref: '#/components/schemas/ReadingTopic'
+        topicOrigin: {type: string, enum: [QUESTION, EXPLICIT]}
+        birthTimePrecision:
+          type: string
+          enum: [MINUTE, SECOND, FRACTIONAL_SECOND, DATE_ONLY, NOT_PROVIDED]
+        purpose: {type: string, const: REFLECTION}
+        card:
+          $ref: '#/components/schemas/TarotDrawSelection'
+        versions:
+          $ref: '#/components/schemas/ReadingVersions'
+        moon:
+          $ref: '#/components/schemas/ReadingMoonFact'
+        transits:
+          type: array
+          maxItems: 9
+          items: {$ref: '#/components/schemas/ReadingTransitFact'}
+        evidence:
+          type: array
+          maxItems: 4
+          items: {$ref: '#/components/schemas/ReadingEvidence'}
+        sources:
+          type: array
+          items: {$ref: '#/components/schemas/KnowledgeSource'}
+        sharedThemes:
+          type: array
+          items: {type: string}
+        tensions:
+          type: array
+          items:
+            type: object
+            required: [tarotTag, astrologyTag, tarotEvidenceId, astrologyEvidenceId]
+            properties:
+              tarotTag: {type: string}
+              astrologyTag: {type: string}
+              tarotEvidenceId: {type: string}
+              astrologyEvidenceId: {type: string}
+        limitations:
+          type: array
+          items:
+            type: string
+            enum: [BIRTH_TIME_NOT_PROVIDED, CARD_NOT_IN_RELEASE, TAROT_GENERAL_FALLBACK,
+              TAROT_SITUATION_UNSUPPORTED, NO_MATCHING_ASTROLOGY_RULE, NO_SYMBOLIC_EVIDENCE]
+        blocks:
+          type: array
+          items:
+            type: object
+            required: [kind, text, evidenceIds, factIds]
+            properties:
+              kind:
+                type: string
+                enum: [TAROT, ASTROLOGY, TENSION, SHARED_THEME, LIMITATION, REFLECTION]
+              text: {type: string}
+              evidenceIds:
+                type: array
+                items: {type: string}
+              factIds:
+                type: array
+                items: {type: string}
+    ReadingVersions:
+      type: object
+      required: [deck, knowledge, knowledgeSha256, ephemerisEngine, ephemeris, coordinateFrame, timeConvention,
+        transitRuleSet, timeZoneRules, inference, templates]
+      properties:
+        deck: {type: string}
+        knowledge: {type: string}
+        knowledgeSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        ephemerisEngine: {type: string}
+        ephemeris: {type: string}
+        coordinateFrame: {type: string}
+        timeConvention: {type: string}
+        transitRuleSet: {type: [string, 'null']}
+        timeZoneRules: {type: [string, 'null']}
+        inference: {type: string}
+        templates: {type: string}
+    ReadingMoonFact:
+      type: object
+      required: [id, phase, phaseLongitudeDeg, illuminatedFraction]
+      properties:
+        id: {type: string, const: 'FACT:MOON'}
+        phase:
+          $ref: '#/components/schemas/MoonPhaseResponse/properties/phase'
+        phaseLongitudeDeg:
+          $ref: '#/components/schemas/EclipticLongitude'
+        illuminatedFraction: {type: number, minimum: 0, maximum: 1}
+    ReadingTransitFact:
+      type: object
+      required: [id, transitBody, natalBody, aspect, separationDeg, aspectAngleDeg, orbDeg]
+      properties:
+        id: {type: string}
+        transitBody: {$ref: '#/components/schemas/SkyBody'}
+        natalBody: {$ref: '#/components/schemas/SkyBody'}
+        aspect: {$ref: '#/components/schemas/TransitAspectMatch/properties/aspect'}
+        separationDeg: {$ref: '#/components/schemas/TransitAspectMatch/properties/separationDeg'}
+        aspectAngleDeg: {$ref: '#/components/schemas/TransitAspectMatch/properties/aspectAngleDeg'}
+        orbDeg: {$ref: '#/components/schemas/TransitAspectMatch/properties/orbDeg'}
+    ReadingEvidence:
+      type: object
+      required: [id, kind, text, tags, citations, factIds]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [TAROT, ASTROLOGY]}
+        text: {type: string}
+        tags:
+          type: array
+          items: {type: string}
+        citations:
+          $ref: '#/components/schemas/KnowledgeCitations'
+        factIds:
+          type: array
+          items: {type: string}

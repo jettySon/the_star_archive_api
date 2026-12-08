@@ -104,6 +104,10 @@ smoke() (
   curl -fsS --connect-timeout 1 --max-time 3 -X PUT "$draw_url/selection" \
     -H 'Content-Type: application/json' --data '{"position":17}' > "$smoke_dir/draw-selected.json"
   curl -fsS --connect-timeout 1 --max-time 3 "$draw_url" > "$smoke_dir/draw-read.json"
+  reading_body="$(python3 -c 'import json, sys, uuid; print(json.dumps(dict(requestId=str(uuid.uuid4()), drawSessionId=sys.argv[1], at="2024-04-08T18:00:00Z")))' "$draw_id")"
+  curl -sS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/readings" \
+    -H "Content-Type: application/json" --data "$reading_body" --output "$smoke_dir/reading.json" \
+    --write-out "%{http_code}" > "$smoke_dir/reading-status.txt"
   python3 - "$smoke_dir" <<'PY'
 import datetime
 import json
@@ -122,9 +126,11 @@ knowledge_status = (folder / 'knowledge-status.txt').read_text()
 draw_open = json.loads((folder / 'draw-open.json').read_text())
 draw_selected = json.loads((folder / 'draw-selected.json').read_text())
 draw_read = json.loads((folder / 'draw-read.json').read_text())
+reading = json.loads((folder / 'reading.json').read_text())
+reading_status = (folder / 'reading-status.txt').read_text()
 expected = {
     'astronomy': 'PILOT_AVAILABLE', 'knowledge': 'NOT_LOADED',
-    'reading': 'NOT_IMPLEMENTED', 'externalGenerativeAi': 'DISABLED',
+    'reading': 'AWAITING_PUBLISHED_KNOWLEDGE', 'externalGenerativeAi': 'DISABLED',
 }
 if health.get('status') != 'UP' or status.get('stage') != 'SKY_PILOT' or status.get('capabilities') != expected:
     raise SystemExit('HTTP smoke 계약이 일치하지 않습니다.')
@@ -168,11 +174,14 @@ if (
     or draw_selected != draw_read
 ):
     raise SystemExit('패키징한 API의 타로 선택 응답이 일치하지 않습니다.')
+if reading_status != '503' or reading.get('code') != 'NO_PUBLISHED_KNOWLEDGE':
+    raise SystemExit('패키징한 API의 리딩 발행 대기 응답이 일치하지 않습니다.')
 report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
     'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky, 'chart': chart,
     'moonPhase': moon, 'transits': transits, 'knowledge': knowledge, 'tarotDraw': draw_selected,
+    'reading': reading,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print('Packaged HTTP smoke: PASS')

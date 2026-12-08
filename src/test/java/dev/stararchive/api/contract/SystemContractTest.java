@@ -33,7 +33,7 @@ class SystemContractTest {
                 .isEqualTo(new ObjectMapper().valueToTree(Map.of(
                         "astronomy", "PILOT_AVAILABLE",
                         "knowledge", "NOT_LOADED",
-                        "reading", "NOT_IMPLEMENTED",
+                        "reading", "AWAITING_PUBLISHED_KNOWLEDGE",
                         "externalGenerativeAi", "DISABLED")));
     }
 

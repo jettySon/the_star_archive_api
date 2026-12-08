@@ -139,6 +139,7 @@ class MySqlEnvironmentIT {
             assertThat(response.getBody().path("content").path("tarot")).hasSize(2);
             assertThat(response.getBody().has("review")).isFalse();
             assertThat(knowledgeStatus()).isEqualTo("PUBLISHED_AVAILABLE");
+            verifyReadingUsesThePublishedArtifact();
 
             Files.writeString(artifact, "{}");
             var unavailable = http.getForEntity(KNOWLEDGE_PATH, JsonNode.class);
@@ -223,6 +224,31 @@ class MySqlEnvironmentIT {
     private ResponseEntity<JsonNode> choose(String path, int position) {
         return http.exchange(path + "/selection", HttpMethod.PUT, new HttpEntity<>(Map.of("position", position)),
                 JsonNode.class);
+    }
+
+    private void verifyReadingUsesThePublishedArtifact() {
+        String id = http.postForObject("/api/v1/draw-sessions", null, JsonNode.class).path("sessionId").asText();
+        try {
+            String cardLocation = jdbc.queryForObject("""
+                    SELECT JSON_UNQUOTE(JSON_SEARCH(deck_layout, 'one', 'MA00', NULL, '$[*].cardId'))
+                    FROM tarot_draw_session WHERE id = ?
+                    """, String.class, id);
+            int position = Integer.parseInt(cardLocation.substring(2, cardLocation.indexOf(']'))) + 1;
+            assertThat(choose("/api/v1/draw-sessions/" + id, position).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+            String requestId = UUID.randomUUID().toString();
+            var request = Map.of(
+                    "requestId", requestId, "drawSessionId", id, "at", "2024-04-08T18:00:00Z",
+                    "birth", Map.of("birthDate", "2024-03-21", "birthTime", "21:00", "timeZone", "Asia/Seoul"));
+            var reading = http.postForEntity("/api/v1/readings", request, JsonNode.class);
+            assertThat(reading.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(reading.getBody().path("versions").path("knowledge").asText()).isEqualTo(FIXTURE_VERSION);
+            assertThat(reading.getBody().path("evidence").get(0).path("id").asText()).startsWith("TAROT:MA00:");
+            assertThat(reading.getBody().path("evidence").get(1).path("id").asText()).isEqualTo("ASTROLOGY:fixture-rule");
+            assertThat(http.getForObject("/api/v1/readings/" + requestId, JsonNode.class)).isEqualTo(reading.getBody());
+        } finally {
+            jdbc.update("DELETE FROM tarot_draw_session WHERE id = ?", id);
+        }
     }
 
     private String knowledgeStatus() {

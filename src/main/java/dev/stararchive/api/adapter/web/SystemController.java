@@ -18,6 +18,12 @@ public final class SystemController {
 
     @GetMapping("/api/v1/system/status")
     public ResponseEntity<Map<String, Object>> status() {
+        String knowledge = knowledgeStatus();
+        String reading = switch (knowledge) {
+            case "PUBLISHED_AVAILABLE" -> "AVAILABLE";
+            case "UNAVAILABLE" -> "UNAVAILABLE";
+            default -> "AWAITING_PUBLISHED_KNOWLEDGE";
+        };
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(Map.of(
@@ -25,8 +31,8 @@ public final class SystemController {
                         "stage", "SKY_PILOT",
                         "capabilities", Map.of(
                                 "astronomy", "PILOT_AVAILABLE",
-                                "knowledge", knowledgeStatus(),
-                                "reading", "NOT_IMPLEMENTED",
+                                "knowledge", knowledge,
+                                "reading", reading,
                                 "externalGenerativeAi", "DISABLED")));
     }
 

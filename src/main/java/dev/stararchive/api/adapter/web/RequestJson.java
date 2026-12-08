@@ -1,0 +1,138 @@
+package dev.stararchive.api.adapter.web;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.stararchive.api.application.chart.BirthInput;
+import dev.stararchive.api.application.chart.ChartPreviewService.TimePrecision;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+
+final class RequestJson {
+    private static final Set<String> REGION_ZONES = Set.copyOf(ZoneId.getAvailableZoneIds());
+    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    private static final Pattern TIME = Pattern.compile("\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?");
+    private static final Pattern OFFSET = Pattern.compile("Z|[+-]\\d{2}:\\d{2}(?::\\d{2})?");
+
+    private RequestJson() {}
+
+    static void requireFields(JsonNode body, Set<String> allowedFields) {
+        if (!body.isObject()) {
+            throw new RequestProblem("INVALID_REQUEST", "Provide a JSON object.");
+        }
+        var fields = body.fieldNames();
+        while (fields.hasNext()) {
+            if (!allowedFields.contains(fields.next())) {
+                throw new RequestProblem("INVALID_REQUEST", "The request contains an unsupported field.");
+            }
+        }
+    }
+
+    static BirthInput birthInput(JsonNode body, Set<String> allowedFields) {
+        requireFields(body, allowedFields);
+        JsonNode dateField = body.path("birthDate");
+        if (!dateField.isTextual() || !DATE.matcher(dateField.textValue()).matches()) {
+            throw invalidDate();
+        }
+        LocalDate birthDate;
+        try {
+            birthDate = LocalDate.parse(dateField.textValue());
+        } catch (DateTimeException exception) {
+            throw invalidDate();
+        }
+
+        JsonNode zoneField = body.path("timeZone");
+        if (!zoneField.isTextual() || !REGION_ZONES.contains(zoneField.textValue())) {
+            throw new RequestProblem("INVALID_TIME_ZONE", "Use a supported IANA time zone identifier.");
+        }
+        ZoneId zone = ZoneId.of(zoneField.textValue());
+
+        JsonNode timeField = body.path("birthTime");
+        JsonNode offsetField = body.path("utcOffset");
+        if (absent(timeField)) {
+            if (!absent(offsetField)) {
+                throw new RequestProblem("UTC_OFFSET_REQUIRES_BIRTH_TIME", "Provide a local time to select an offset.");
+            }
+            return new BirthInput(birthDate, zone, null, null, null);
+        }
+        if (!timeField.isTextual() || !TIME.matcher(timeField.textValue()).matches()) {
+            throw invalidTime();
+        }
+        String time = timeField.textValue();
+        LocalTime birthTime;
+        try {
+            birthTime = LocalTime.parse(time);
+        } catch (DateTimeException exception) {
+            throw invalidTime();
+        }
+
+        var precision = switch (time.length()) {
+            case 5 -> TimePrecision.MINUTE;
+            case 8 -> TimePrecision.SECOND;
+            default -> TimePrecision.FRACTIONAL_SECOND;
+        };
+        return new BirthInput(birthDate, zone, birthTime, parseOffset(offsetField), precision);
+    }
+
+    private static ZoneOffset parseOffset(JsonNode field) {
+        if (absent(field)) {
+            return null;
+        }
+        if (!field.isTextual() || !OFFSET.matcher(field.textValue()).matches()) {
+            throw invalidOffset();
+        }
+        try {
+            return ZoneOffset.of(field.textValue());
+        } catch (DateTimeException exception) {
+            throw invalidOffset();
+        }
+    }
+
+    static boolean absent(JsonNode field) {
+        return field.isMissingNode() || field.isNull();
+    }
+
+    private static RequestProblem invalidDate() {
+        return new RequestProblem("INVALID_BIRTH_DATE", "Use a valid date in YYYY-MM-DD format.");
+    }
+
+    private static RequestProblem invalidTime() {
+        return new RequestProblem("INVALID_BIRTH_TIME", "Use a local time in HH:mm or HH:mm:ss format, "
+                + "with up to three fractional digits when seconds are present.");
+    }
+
+    private static RequestProblem invalidOffset() {
+        return new RequestProblem("INVALID_UTC_OFFSET", "Use Z or a UTC offset in ±HH:mm or ±HH:mm:ss format.");
+    }
+
+    static ResponseEntity<ProblemDetail> problem(HttpStatus status, String code, String detail,
+                                                List<ZoneOffset> validOffsets) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setProperty("code", code);
+        if (!validOffsets.isEmpty()) {
+            problem.setProperty("validOffsets", validOffsets.stream().map(ZoneOffset::getId).toList());
+        }
+        return ResponseEntity.status(status)
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
+    }
+
+    static final class RequestProblem extends RuntimeException {
+        final String code;
+
+        RequestProblem(String code, String detail) {
+            super(detail);
+            this.code = code;
+        }
+    }
+}

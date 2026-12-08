@@ -1,0 +1,226 @@
+package dev.stararchive.api.application.reading;
+
+import dev.stararchive.api.application.chart.TransitService.TransitPreview;
+import dev.stararchive.api.application.draw.TarotDrawService.DrawView;
+import dev.stararchive.api.application.port.EphemerisPort.Coverage;
+import dev.stararchive.api.application.port.KnowledgeReleasePort.PublishedRelease;
+import dev.stararchive.api.application.reading.ReadingSnapshot.Evidence;
+import dev.stararchive.api.application.reading.ReadingSnapshot.EvidenceKind;
+import dev.stararchive.api.application.reading.ReadingSnapshot.Limitation;
+import dev.stararchive.api.application.reading.ReadingSnapshot.MoonFact;
+import dev.stararchive.api.application.reading.ReadingSnapshot.Tension;
+import dev.stararchive.api.application.reading.ReadingSnapshot.TextBlock;
+import dev.stararchive.api.application.reading.ReadingSnapshot.TopicOrigin;
+import dev.stararchive.api.application.reading.ReadingSnapshot.TransitFact;
+import dev.stararchive.api.application.reading.ReadingSnapshot.Versions;
+import dev.stararchive.api.domain.KnowledgeContent.AstrologyRule;
+import dev.stararchive.api.domain.LunarPhase;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+final class ReadingEngine {
+    private static final String PURPOSE = "REFLECTION";
+    private static final String INFERENCE_VERSION = "one-card-transit-v1";
+    private static final String TEMPLATE_VERSION = "ko-reflection-v1";
+    private static final String MOON_FACT_ID = "FACT:MOON";
+    private static final int MAX_ASTROLOGY_EVIDENCE = 3;
+    private static final Map<String, String> OPPOSING_TAGS = Map.of(
+            "실행", "보류", "접근", "거리두기", "확장", "축소");
+
+    ReadingSnapshot interpret(ReadingRequest request, DrawView draw, PublishedRelease release, Coverage coverage,
+                              LunarPhase lunarPhase, TransitPreview transit, String timeZoneRules) {
+        var topic = request.topic() == null ? ReadingTopic.infer(request.question()) : request.topic();
+        var origin = request.topic() == null ? TopicOrigin.QUESTION : TopicOrigin.EXPLICIT;
+        var limits = EnumSet.noneOf(Limitation.class);
+        if (transit == null) {
+            limits.add(Limitation.BIRTH_TIME_NOT_PROVIDED);
+        }
+
+        var facts = transitFacts(transit);
+        var moon = new MoonFact(MOON_FACT_ID, lunarPhase.phase(), lunarPhase.phaseLongitudeDeg(),
+                lunarPhase.illuminatedFraction());
+        var tarot = tarotEvidence(draw, release, topic, limits);
+        var astrology = astrologyEvidence(release.content().astrology(), moon, facts, tarot);
+        if (astrology.isEmpty()) {
+            limits.add(Limitation.NO_MATCHING_ASTROLOGY_RULE);
+        }
+
+        var evidence = new ArrayList<Evidence>();
+        if (tarot != null) {
+            evidence.add(tarot);
+        }
+        evidence.addAll(astrology);
+        if (evidence.isEmpty()) {
+            limits.add(Limitation.NO_SYMBOLIC_EVIDENCE);
+        }
+
+        var tensions = tensions(tarot, astrology);
+        Set<String> conflictedTags = new HashSet<>();
+        for (var tension : tensions) {
+            conflictedTags.add(tension.tarotTag());
+            conflictedTags.add(tension.astrologyTag());
+        }
+        var common = tarot == null ? List.<String>of() : tarot.tags().stream()
+                .filter(tag -> !conflictedTags.contains(tag))
+                .filter(tag -> astrology.stream().anyMatch(item -> item.tags().contains(tag)))
+                .toList();
+
+        var usedSources = new HashSet<String>();
+        evidence.forEach(item -> item.citations().forEach(citation -> usedSources.add(citation.sourceId())));
+        var sources = release.content().sources().stream().filter(source -> usedSources.contains(source.id())).toList();
+        var versions = new Versions(draw.deckVersion(), release.version(), release.contentSha256(),
+                coverage.engine(), coverage.engineVersion(), coverage.coordinateFrame(), coverage.timeConvention(),
+                transit == null ? null : transit.ruleSet(), timeZoneRules, INFERENCE_VERSION, TEMPLATE_VERSION);
+        String precision = transit != null ? transit.birthTimePrecision().name()
+                : request.birth() != null ? "DATE_ONLY" : "NOT_PROVIDED";
+
+        return new ReadingSnapshot(request.requestId(), draw.expiresAt(), request.at(), topic, origin, precision,
+                PURPOSE, draw.selection(), versions, moon, facts, List.copyOf(evidence), sources, common, tensions,
+                List.copyOf(limits), blocks(topic, evidence, common, tensions));
+    }
+
+    private static Evidence tarotEvidence(DrawView draw, PublishedRelease release, ReadingTopic topic,
+                                           Set<Limitation> limits) {
+        var card = draw.selection();
+        var meaning = release.content().tarot().stream()
+                .filter(item -> item.cardId().equals(card.cardId()) && item.orientation() == card.orientation())
+                .findFirst().orElse(null);
+        if (meaning == null) {
+            limits.add(Limitation.CARD_NOT_IN_RELEASE);
+            return null;
+        }
+
+        String text = meaning.summary();
+        if (topic.situation() != null) {
+            var context = meaning.situations().get(topic.situation());
+            switch (context.policy()) {
+                case SPECIFIC -> text = context.text();
+                case GENERAL_FALLBACK -> limits.add(Limitation.TAROT_GENERAL_FALLBACK);
+                case UNSUPPORTED -> {
+                    limits.add(Limitation.TAROT_SITUATION_UNSUPPORTED);
+                    return null;
+                }
+            }
+        }
+        return new Evidence("TAROT:" + card.cardId() + ":" + card.orientation(), EvidenceKind.TAROT,
+                text, tags(meaning.tags()), meaning.citations(), List.of());
+    }
+
+    private static List<TransitFact> transitFacts(TransitPreview transit) {
+        if (transit == null) {
+            return List.of();
+        }
+        return transit.matches().stream().map(match -> new TransitFact(
+                "FACT:ASPECT:" + match.transitBody() + ":" + match.natalBody(),
+                match.transitBody(), match.natalBody(), match.aspect().name(), match.separationDeg(),
+                match.aspectAngleDeg(), match.orbDeg())).toList();
+    }
+
+    private static List<Evidence> astrologyEvidence(List<AstrologyRule> rules, MoonFact moon,
+                                                    List<TransitFact> transits, Evidence tarot) {
+        var candidates = new ArrayList<Candidate>();
+        var tarotTags = tarot == null ? List.<String>of() : tarot.tags();
+        for (var rule : rules) {
+            var ruleTags = tags(rule.tags());
+            int shared = (int) ruleTags.stream().filter(tarotTags::contains).count();
+            var matchingTransit = transits.stream()
+                    .filter(fact -> rule.trigger().equals("ASPECT." + fact.aspect()))
+                    .findFirst();
+            if (matchingTransit.isPresent()) {
+                var fact = matchingTransit.get();
+                candidates.add(new Candidate(rule, ruleTags, shared, fact.orbDeg(), fact.id()));
+            } else if (rule.trigger().equals("LUNAR_PHASE." + moon.phase())) {
+                candidates.add(new Candidate(rule, ruleTags, shared, Double.POSITIVE_INFINITY, moon.id()));
+            }
+        }
+
+        return candidates.stream()
+                .sorted(Comparator.comparingInt(Candidate::shared).reversed()
+                        .thenComparingDouble(Candidate::orbDeg).thenComparing(candidate -> candidate.rule().id()))
+                .limit(MAX_ASTROLOGY_EVIDENCE)
+                .map(candidate -> new Evidence("ASTROLOGY:" + candidate.rule().id(), EvidenceKind.ASTROLOGY,
+                        candidate.rule().summary(), candidate.tags(), candidate.rule().citations(),
+                        List.of(candidate.factId())))
+                .toList();
+    }
+
+    private static List<Tension> tensions(Evidence tarot, List<Evidence> astrology) {
+        if (tarot == null) {
+            return List.of();
+        }
+        var result = new ArrayList<Tension>();
+        for (var item : astrology) {
+            for (var tarotTag : tarot.tags()) {
+                for (var astroTag : item.tags()) {
+                    if (tarotTag.equals(OPPOSING_TAGS.get(astroTag)) || astroTag.equals(OPPOSING_TAGS.get(tarotTag))) {
+                        result.add(new Tension(tarotTag, astroTag, tarot.id(), item.id()));
+                    }
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<String> tags(List<String> tags) {
+        return tags.stream().map(tag -> Normalizer.normalize(tag, Normalizer.Form.NFKC).strip()
+                .toLowerCase(Locale.ROOT)).distinct().sorted().toList();
+    }
+
+    private static List<TextBlock> blocks(ReadingTopic topic, List<Evidence> evidence, List<String> common,
+                                         List<Tension> tensions) {
+        var blocks = new ArrayList<TextBlock>();
+        for (var item : evidence) {
+            blocks.add(new TextBlock(item.kind().name(), item.text(), List.of(item.id()), item.factIds()));
+        }
+
+        if (!tensions.isEmpty()) {
+            var tension = tensions.getFirst();
+            blocks.add(new TextBlock("TENSION", "‘%s’와 ‘%s’가 함께 드러납니다. 각각 어떤 조건에서 필요한지 적어 보세요."
+                    .formatted(tension.tarotTag(), tension.astrologyTag()),
+                    List.of(tension.tarotEvidenceId(), tension.astrologyEvidenceId()), List.of()));
+        }
+        if (!common.isEmpty()) {
+            var references = evidence.stream().filter(item -> item.tags().stream().anyMatch(common::contains))
+                    .map(Evidence::id).toList();
+            blocks.add(new TextBlock("SHARED_THEME", "카드와 천체 해석에서 함께 나온 주제는 %s입니다. 지금 상황과 맞닿는 부분을 찾아보세요."
+                    .formatted(String.join(", ", common)), references, List.of()));
+        }
+
+        var references = evidence.stream().map(Evidence::id).toList();
+        if (references.isEmpty()) {
+            blocks.add(new TextBlock("LIMITATION", "현재 이 요청에 적용할 수 있는 발행 해석이 없습니다.",
+                    List.of(), List.of()));
+        }
+        blocks.add(new TextBlock("REFLECTION", reflection(topic, references), references,
+                List.of()));
+        return List.copyOf(blocks);
+    }
+
+    private static String reflection(ReadingTopic topic, List<String> evidenceIds) {
+        var options = switch (topic) {
+            case ROMANCE -> List.of("지금 관계에서 직접 확인하고 싶은 바람은 무엇인가요?",
+                    "서로 편안하게 말할 수 있는 경계는 무엇인가요?");
+            case RECONNECTION -> List.of("다시 관계를 시작한다면 어떤 조건이 달라져야 할까요?",
+                    "연락 여부를 정하기 전에 내 마음에서 확인할 것은 무엇인가요?");
+            case CAREER -> List.of("지금 일에서 내가 확인하거나 바꿀 수 있는 한 가지는 무엇인가요?",
+                    "다음 결정을 내리기 전에 어떤 정보를 더 확인하고 싶나요?");
+            case MONEY -> List.of("지금 상황에서 직접 확인할 수 있는 조건은 무엇인가요?",
+                    "현재의 지출이나 선택을 돌아볼 때 가장 중요한 기준은 무엇인가요?");
+            case RELATIONSHIPS -> List.of("협력하려면 서로 존중할 기준을 어떻게 확인할 수 있을까요?",
+                    "상대의 말을 추측하기 전에 직접 묻고 싶은 것은 무엇인가요?");
+            case GENERAL -> List.of("이 상황에서 직접 확인할 수 있는 한 가지는 무엇인가요?",
+                    "지금 느끼는 것과 실제로 확인한 것은 어떻게 다른가요?");
+        };
+        int index = Math.floorMod((topic.name() + ":" + String.join(",", evidenceIds)).hashCode(), options.size());
+        return options.get(index);
+    }
+
+    private record Candidate(AstrologyRule rule, List<String> tags, int shared, double orbDeg, String factId) {}
+}
