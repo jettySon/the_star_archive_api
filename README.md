@@ -64,6 +64,14 @@ curl -sS http://127.0.0.1:8080/api/v1/charts/preview \
 ./scripts/harness.sh run-mysql
 ```
 
+## 1장 리딩 데모
+
+```sh
+./scripts/harness.sh demo-reading
+```
+
+가상 질문과 출생 시각, 데모 전용 합성 지식으로 임시 로컬 API를 띄웁니다. 17번 위치를 선택해 리딩을 생성하고, 재조회와 같은 요청의 재시도가 최초 결과와 일치하는지 확인합니다. 카드와 정·역 방향은 셔플에 따라 달라집니다. 성공한 실행의 선택 결과와 리딩 응답은 Git에서 제외되는 `harness/reports/reading-demo.json`에 저장합니다. Java 21과 Maven 빌드 의존성으로 실행합니다. [데모 검증 범위](docs/verification.md#1장-리딩-데모)
+
 ## 검증
 
 | 명령 | 검증 범위 |

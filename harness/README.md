@@ -19,4 +19,6 @@ FixtureContractTest는 manifest의 고유 ID·경로·내용 일치와 합성 �
 
 `verify`는 네트워크 없이 서비스 로직을 검증하도록 구성하며, 최초 빌드 의존성 다운로드는 필요할 수 있다. `verify-db`는 Docker 이미지가 없으면 다운로드한 뒤 임시 MySQL을 사용한다. H2나 개발 DB로 대체하지 않는다. CI도 동일한 verify-db와 smoke를 실행한다.
 
+`demo-reading`은 가상 출생 정보와 합성 지식을 사용해 카드 선택, 리딩 생성, 스냅샷 재조회·재시도를 검증한다. 데모의 체크섬은 테스트용 지식 본문으로 계산하고, 성공 결과를 `reports/reading-demo.json`에 기록한다. [실행과 검증 범위](../docs/verification.md#1장-리딩-데모)
+
 HorizonsAccuracyTest는 고정 응답의 해시와 표본 수를 확인하고 천체별 오차를 출력한다. [기준 자료와 검증 범위](reference/README.md)

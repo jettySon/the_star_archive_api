@@ -209,8 +209,9 @@ case "$action" in
     ;;
   db-stop) exec docker compose stop mysql ;;
   smoke) smoke ;;
+  demo-reading) exec ./mvnw -B -ntp "$@" -Dtest=ReadingDemoTest -Dstararchive.harness.demo-report=true test ;;
   *)
-    printf '%s\n' 'Usage: ./scripts/harness.sh {doctor|init|verify|verify-db|run|run-mysql|db-up|db-stop|smoke}'
+    printf '%s\n' 'Usage: ./scripts/harness.sh {doctor|init|verify|verify-db|run|run-mysql|db-up|db-stop|smoke|demo-reading}'
     [[ "$action" == help ]] || exit 2
     ;;
 esac

@@ -15,6 +15,16 @@
 | 로컬 compose | `db-up`, `run-mysql` | 해당 DB health와 Flyway 적용 확인 |
 | 문서 | 링크·명령·현재 상태 대조 | 미구현 기능을 완료로 표시하지 않음 |
 
+## 1장 리딩 데모
+
+`./scripts/harness.sh demo-reading`은 테스트용 임시 포트에서 실제 HTTP로 카드를 선택해 리딩을 확인한다. Maven 의존성을 이미 준비했다면 `./scripts/harness.sh demo-reading --offline`을 사용할 수 있다.
+
+1. 데모 지식이 연결된 API에서 78장 선택 세션을 생성하고 17번 위치를 선택한다. 선택을 재조회해 카드와 방향이 동일한지 확인한다.
+2. 가상 출생 시각과 질문을 넘겨 리딩을 생성한다. 카드·방향, 자동 주제, 지식 버전과 체크섬, 출처와 실제 계산된 트랜짓에 연결된 근거를 검증한다.
+3. 리딩을 재조회하고 같은 요청을 다시 보내 두 응답이 최초 스냅샷과 일치하는지 확인한다. 검증에 성공하면 `Reading demo: PASS`를 출력하고 `harness/reports/reading-demo.json`에 마지막 성공 결과를 기록한다.
+
+테스트에서 카드 78장의 양쪽 방향에 데모용 공통 문장을 공급한다. 합성 지식은 테스트 클래스패스에만 있고 데이터베이스나 승인 지식이 필요 없다. `smoke`는 기본 서버에서 발행 지식이 없는 경우의 별도 HTTP 계약을 검증한다.
+
 Surefire는 `*Test`를, 명시적 with-db 프로필의 Failsafe는 `*IT`를 실행한다. 테스트가 하나도 없으면 실패한다. MySQL 테스트는 Docker 미실행을 성공 또는 skip으로 숨기지 않는다.
 
 JUnit/Failsafe 결과는 `target/surefire-reports`, `target/failsafe-reports`에 생성된다. 패키징 smoke 결과는 `harness/reports/smoke.json`, 실행 로그는 `.cache/smoke.*`에 남는다. 이 파일들은 Git에 넣지 않는다.
