@@ -28,7 +28,7 @@ import java.util.Set;
 final class ReadingEngine {
     private static final String PURPOSE = "REFLECTION";
     private static final String INFERENCE_VERSION = "one-card-transit-v1";
-    private static final String TEMPLATE_VERSION = "ko-reflection-v1";
+    private static final String TEMPLATE_VERSION = "ko-reflection-v2";
     private static final String MOON_FACT_ID = "FACT:MOON";
     private static final int MAX_ASTROLOGY_EVIDENCE = 3;
     private static final Map<String, String> OPPOSING_TAGS = Map.of(
@@ -83,7 +83,7 @@ final class ReadingEngine {
 
         return new ReadingSnapshot(request.requestId(), draw.expiresAt(), request.at(), topic, origin, precision,
                 PURPOSE, draw.selection(), versions, moon, facts, List.copyOf(evidence), sources, common, tensions,
-                List.copyOf(limits), blocks(topic, evidence, common, tensions));
+                List.copyOf(limits), blocks(topic, evidence, common, tensions, limits));
     }
 
     private static Evidence tarotEvidence(DrawView draw, PublishedRelease release, ReadingTopic topic,
@@ -174,7 +174,7 @@ final class ReadingEngine {
     }
 
     private static List<TextBlock> blocks(ReadingTopic topic, List<Evidence> evidence, List<String> common,
-                                         List<Tension> tensions) {
+                                         List<Tension> tensions, Set<Limitation> limits) {
         var blocks = new ArrayList<TextBlock>();
         for (var item : evidence) {
             blocks.add(new TextBlock(item.kind().name(), item.text(), List.of(item.id()), item.factIds()));
@@ -194,21 +194,34 @@ final class ReadingEngine {
         }
 
         var references = evidence.stream().map(Evidence::id).toList();
-        if (references.isEmpty()) {
-            blocks.add(new TextBlock("LIMITATION", "현재 이 요청에 적용할 수 있는 발행 해석이 없습니다.",
-                    List.of(), List.of()));
+        String limitation = limitationText(limits);
+        if (limitation != null) {
+            blocks.add(new TextBlock("LIMITATION", limitation, List.of(), List.of()));
         }
         blocks.add(new TextBlock("REFLECTION", reflection(topic, references), references,
                 List.of()));
         return List.copyOf(blocks);
     }
 
+    private static String limitationText(Set<Limitation> limits) {
+        if (limits.contains(Limitation.NO_SYMBOLIC_EVIDENCE)) {
+            return "이 질문에 적용할 수 있는 카드·천체 해석이 없습니다. 아래에는 스스로 상황을 돌아볼 질문을 제시합니다.";
+        }
+        if (limits.contains(Limitation.TAROT_SITUATION_UNSUPPORTED)) {
+            return "이 주제에 맞는 카드 해석이 없어 천체의 상징 해석만 제시합니다.";
+        }
+        if (limits.contains(Limitation.TAROT_GENERAL_FALLBACK)) {
+            return "이 주제에 맞춘 카드 문장이 없어 카드의 기본 해석을 제시합니다.";
+        }
+        return null;
+    }
+
     private static String reflection(ReadingTopic topic, List<String> evidenceIds) {
         var options = switch (topic) {
             case ROMANCE -> List.of("지금 관계에서 직접 확인하고 싶은 바람은 무엇인가요?",
                     "서로 편안하게 말할 수 있는 경계는 무엇인가요?");
-            case RECONNECTION -> List.of("다시 관계를 시작한다면 어떤 조건이 달라져야 할까요?",
-                    "연락 여부를 정하기 전에 내 마음에서 확인할 것은 무엇인가요?");
+            case RECONNECTION -> List.of("이 관계를 떠올릴 때 내 일상에서 지키고 싶은 것은 무엇인가요?",
+                    "상대가 직접 표현한 의사와 내가 지키고 싶은 경계는 각각 무엇인가요?");
             case CAREER -> List.of("지금 일에서 내가 확인하거나 바꿀 수 있는 한 가지는 무엇인가요?",
                     "다음 결정을 내리기 전에 어떤 정보를 더 확인하고 싶나요?");
             case MONEY -> List.of("지금 상황에서 직접 확인할 수 있는 조건은 무엇인가요?",

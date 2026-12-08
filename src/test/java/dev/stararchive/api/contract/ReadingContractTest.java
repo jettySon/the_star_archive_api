@@ -74,7 +74,7 @@ class ReadingContractTest {
         assertThat(first.path("versions").path("deck").asText()).isEqualTo("star-archive-1");
         assertThat(first.path("versions").path("transitRuleSet").asText()).isEqualTo("MAJOR_LONGITUDE_ASPECTS_V1");
         assertThat(first.path("versions").path("timeZoneRules").asText()).isNotBlank();
-        assertThat(first.path("versions").path("templates").asText()).isEqualTo("ko-reflection-v1");
+        assertThat(first.path("versions").path("templates").asText()).isEqualTo("ko-reflection-v2");
         assertThat(first.path("sharedThemes").toString()).isEqualTo("[\"협력\"]");
 
         var evidence = first.path("evidence");
@@ -139,6 +139,29 @@ class ReadingContractTest {
                 "BIRTH_TIME_NOT_PROVIDED", "TAROT_SITUATION_UNSUPPORTED");
         assertThat(reading.path("evidence")).hasSize(1);
         assertThat(reading.path("evidence").get(0).path("factIds").get(0).asText()).isEqualTo("FACT:MOON");
+        assertThat(blockText(reading, "LIMITATION")).isEqualTo("이 주제에 맞는 카드 해석이 없어 천체의 상징 해석만 제시합니다.");
+        assertThat(blockText(reading, "REFLECTION")).isIn("이 관계를 떠올릴 때 내 일상에서 지키고 싶은 것은 무엇인가요?",
+                "상대가 직접 표현한 의사와 내가 지키고 싶은 경계는 각각 무엇인가요?");
+    }
+
+    @Test
+    void identifiesGeneralCardMeaningWhenTheTopicHasNoSpecificWording() throws Exception {
+        var request = request(seedDraw(TarotOrientation.UPRIGHT, 1));
+        request.put("topic", "MONEY");
+        var reading = ok(http.postForEntity(PATH, request, JsonNode.class));
+
+        assertThat(reading.path("limitations").toString()).contains("TAROT_GENERAL_FALLBACK");
+        assertThat(blockText(reading, "TAROT")).isEqualTo("합성 카드 기본 문장");
+        assertThat(blockText(reading, "LIMITATION")).isEqualTo("이 주제에 맞춘 카드 문장이 없어 카드의 기본 해석을 제시합니다.");
+    }
+
+    private static String blockText(JsonNode reading, String kind) {
+        for (var block : reading.path("blocks")) {
+            if (block.path("kind").asText().equals(kind)) {
+                return block.path("text").asText();
+            }
+        }
+        throw new AssertionError("No reading text block of kind " + kind);
     }
 
     @Test
