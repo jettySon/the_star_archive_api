@@ -6,6 +6,8 @@
 adapter.web ──▶ application.port ──▶ domain
 adapter.persistence / adapter.astronomy ──▶ application.port
 adapter.web ──▶ application.chart ──▶ application.port
+adapter.web ──▶ application.draw ──▶ application.port
+adapter.draw ──▶ application.port
 ApiApplication: 실행과 구성
 ```
 
@@ -19,6 +21,6 @@ ApiApplication: 실행과 구성
 | harness | 임시 포트의 자동 HTTP 검사 | 사용하지 않음 |
 | mysql | 개발 MySQL 또는 Testcontainers 연결 | 실제 MySQL 사용 |
 
-프로필은 하나씩 사용한다. DB 초기화는 Flyway만 담당한다. 현재 V1은 빈 knowledge_release 등록부와 기본 무결성 제약만 만든다. 해시 존재 제약은 출처·권리·2인 검토·사례 통과를 대신하지 않는다. 발행 지식 조회는 등록부 상태, 파일 해시, 검토 기록과 출처 참조를 함께 검사한다. [조회 조건](decisions/0006-knowledge-release-read.md)
+프로필은 하나씩 사용한다. DB 초기화는 Flyway만 담당한다. 현재 V1은 빈 knowledge_release 등록부와 기본 무결성 제약만 만든다. 해시 존재 제약은 출처·권리·2인 검토·사례 통과를 대신하지 않는다. 발행 지식 조회는 등록부 상태, 파일 해시, 검토 기록과 출처 참조를 함께 검사한다. V2는 타로 선택 세션의 만료, 고정 덱과 선택 위치를 저장한다. [지식 조회 조건](decisions/0006-knowledge-release-read.md) · [타로 세션 계약](decisions/0007-one-card-draw.md)
 
 초기 표준은 UTC와 UTF-8/utf8mb4다. API는 loopback에만 바인딩한다. 임의 출처에 CORS 권한을 부여하지 않는다. 프론트 연결 시 허용 origin과 개인정보 전송 범위를 별도 계약으로 정한다.

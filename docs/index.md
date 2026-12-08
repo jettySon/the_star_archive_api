@@ -11,6 +11,7 @@
 9. [출생 차트 미리보기](decisions/0004-chart-preview.md)
 10. [달 위상과 기본 트랜짓](decisions/0005-lunar-phase-and-transits.md)
 11. [지식 릴리스 조회](decisions/0006-knowledge-release-read.md)
-12. [작업 계획 양식](exec-plans/TEMPLATE.md)
+12. [1장 타로 선택](decisions/0007-one-card-draw.md)
+13. [작업 계획 양식](exec-plans/TEMPLATE.md)
 
 개발 현황, 작업 기록, 비공개 설계 링크는 Git에서 제외되는 `.local/`에 모읍니다. 새 실행 계획에는 작업 계획 양식을 사용합니다.

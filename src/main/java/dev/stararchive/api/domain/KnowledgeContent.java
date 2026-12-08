@@ -16,7 +16,7 @@ public record KnowledgeContent(List<Source> sources, List<TarotMeaning> tarot, L
 
     public record Citation(String sourceId, String locator) {}
 
-    public record TarotMeaning(String cardId, Orientation orientation, String summary, List<String> tags,
+    public record TarotMeaning(String cardId, TarotOrientation orientation, String summary, List<String> tags,
                                List<Citation> citations, Map<Situation, SituationMeaning> situations) {
         public TarotMeaning {
             tags = List.copyOf(tags);
@@ -34,8 +34,6 @@ public record KnowledgeContent(List<Source> sources, List<TarotMeaning> tarot, L
     }
 
     public record SituationMeaning(SituationPolicy policy, String text) {}
-
-    public enum Orientation { UPRIGHT, REVERSED }
 
     public enum Situation { ROMANCE, RECONNECTION, CAREER, MONEY, RELATIONSHIPS }
 

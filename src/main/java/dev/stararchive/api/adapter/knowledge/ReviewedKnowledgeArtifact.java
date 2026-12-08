@@ -7,9 +7,10 @@ import dev.stararchive.api.application.port.KnowledgeReleasePort.PublishedReleas
 import dev.stararchive.api.application.port.KnowledgeReleasePort.ReleaseUnavailable;
 import dev.stararchive.api.domain.KnowledgeContent;
 import dev.stararchive.api.domain.KnowledgeContent.Citation;
-import dev.stararchive.api.domain.KnowledgeContent.Orientation;
 import dev.stararchive.api.domain.KnowledgeContent.Situation;
 import dev.stararchive.api.domain.KnowledgeContent.SituationPolicy;
+import dev.stararchive.api.domain.TarotDeck;
+import dev.stararchive.api.domain.TarotOrientation;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,8 +26,6 @@ import java.util.regex.Pattern;
 
 final class ReviewedKnowledgeArtifact {
     private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
-    private static final Pattern CARD_ID =
-            Pattern.compile("MA(?:0[0-9]|1[0-9]|2[01])|(?:WA|CU|SW|PE)(?:0[1-9]|10|PA|KN|QU|KI)");
     private static final Set<Situation> SITUATIONS = EnumSet.allOf(Situation.class);
 
     private final Path directory;
@@ -96,11 +95,11 @@ final class ReviewedKnowledgeArtifact {
             }
         }
 
-        var orientationsByCard = new HashMap<String, Set<Orientation>>();
+        var orientationsByCard = new HashMap<String, Set<TarotOrientation>>();
         for (var meaning : content.tarot()) {
-            if (!present(meaning.cardId()) || !CARD_ID.matcher(meaning.cardId()).matches()
+            if (!TarotDeck.validCardId(meaning.cardId())
                     || meaning.orientation() == null || !present(meaning.summary())
-                    || !orientationsByCard.computeIfAbsent(meaning.cardId(), card -> EnumSet.noneOf(Orientation.class))
+                    || !orientationsByCard.computeIfAbsent(meaning.cardId(), card -> EnumSet.noneOf(TarotOrientation.class))
                             .add(meaning.orientation())
                     || !validEvidence(meaning.tags(), meaning.citations(), sourceIds)
                     || !meaning.situations().keySet().equals(SITUATIONS)) {
@@ -114,7 +113,7 @@ final class ReviewedKnowledgeArtifact {
                 }
             }
         }
-        if (orientationsByCard.values().stream().anyMatch(orientations -> orientations.size() != Orientation.values().length)) {
+        if (orientationsByCard.values().stream().anyMatch(orientations -> orientations.size() != TarotOrientation.values().length)) {
             return false;
         }
 

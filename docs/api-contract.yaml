@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: The Star Archive API
   version: 0.1.0-SNAPSHOT
-  description: Local astronomy, birth chart preview, transits and published symbolic knowledge.
+  description: Local astronomy, published symbolic knowledge and single-card tarot draws.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -249,7 +249,7 @@ paths:
             application/problem+json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/KnowledgeProblem'
+                  - $ref: '#/components/schemas/ApiProblem'
                   - properties:
                       code: {const: NO_PUBLISHED_KNOWLEDGE}
                       status: {const: 404}
@@ -262,12 +262,95 @@ paths:
             application/problem+json:
               schema:
                 allOf:
-                  - $ref: '#/components/schemas/KnowledgeProblem'
+                  - $ref: '#/components/schemas/ApiProblem'
                   - properties:
                       code: {const: KNOWLEDGE_UNAVAILABLE}
                       status: {const: 503}
+  /api/v1/draw-sessions:
+    post:
+      operationId: createTarotDraw
+      summary: Create a face-down single-card tarot session
+      description: The server fixes the layout and orientations for this session. The response exposes the position count.
+      responses:
+        '201':
+          description: An open draw session with a 30-minute lifetime
+          headers:
+            Location:
+              description: Relative URL for retrieving the session.
+              schema: {type: string, format: uri-reference}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TarotDrawSession'
+  /api/v1/draw-sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/TarotDrawSessionId'
+    get:
+      operationId: getTarotDraw
+      summary: Read the session and its selection if one is confirmed
+      responses:
+        '200':
+          $ref: '#/components/responses/TarotDrawSessionOk'
+        '404':
+          $ref: '#/components/responses/TarotDrawSessionMissing'
+  /api/v1/draw-sessions/{sessionId}/selection:
+    parameters:
+      - $ref: '#/components/parameters/TarotDrawSessionId'
+    put:
+      operationId: chooseTarotDrawPosition
+      summary: Confirm a single face-down position
+      description: Repeating the confirmed position returns the same card and orientation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [position]
+              properties:
+                position: {type: integer, minimum: 1, maximum: 78}
+            example: {position: 17}
+      responses:
+        '200':
+          $ref: '#/components/responses/TarotDrawSessionOk'
+        '400':
+          description: The request must contain exactly one integer position from 1 to 78
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiProblem'
+                  - properties:
+                      code: {const: INVALID_DRAW_POSITION}
+                      status: {const: 400}
+        '404':
+          $ref: '#/components/responses/TarotDrawSessionMissing'
+        '409':
+          description: The session already has a different confirmed position
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiProblem'
+                  - properties:
+                      code: {const: DRAW_ALREADY_SELECTED}
+                      status: {const: 409}
 components:
   parameters:
+    TarotDrawSessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     SkyTimestamp:
       name: at
       in: query
@@ -281,6 +364,29 @@ components:
         format: date-time
         pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
       example: '2024-03-21T12:00:00Z'
+  responses:
+    TarotDrawSessionOk:
+      description: The current draw state
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/TarotDrawSession'
+    TarotDrawSessionMissing:
+      description: The session is unknown or expired
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ApiProblem'
+              - properties:
+                  code: {const: DRAW_SESSION_NOT_FOUND}
+                  status: {const: 404}
   schemas:
     SkyBody:
       type: string
@@ -638,7 +744,7 @@ components:
             - TRANSIT_OUTSIDE_EPHEMERIS_COVERAGE
         validOffsets:
           $ref: '#/components/schemas/ChartPreviewProblem/properties/validOffsets'
-    KnowledgeProblem:
+    ApiProblem:
       type: object
       required: [type, title, status, detail, instance, code]
       properties:
@@ -751,3 +857,37 @@ components:
           items: {type: string}
         citations:
           $ref: '#/components/schemas/KnowledgeCitations'
+    TarotDrawSession:
+      type: object
+      additionalProperties: false
+      required: [sessionId, deckVersion, expiresAt, positionCount, state, selection]
+      properties:
+        sessionId: {type: string, format: uuid}
+        deckVersion: {type: string}
+        expiresAt: {type: string, format: date-time}
+        positionCount: {type: integer, const: 78}
+        state: {type: string, enum: [OPEN, SELECTED]}
+        selection:
+          oneOf:
+            - $ref: '#/components/schemas/TarotDrawSelection'
+            - type: 'null'
+      if:
+        properties:
+          state: {const: OPEN}
+      then:
+        properties:
+          selection: {type: 'null'}
+      else:
+        properties:
+          selection:
+            $ref: '#/components/schemas/TarotDrawSelection'
+    TarotDrawSelection:
+      type: object
+      additionalProperties: false
+      required: [position, cardId, orientation]
+      properties:
+        position: {type: integer, minimum: 1, maximum: 78}
+        cardId:
+          $ref: '#/components/schemas/TarotMeaning/properties/cardId'
+        orientation:
+          $ref: '#/components/schemas/TarotMeaning/properties/orientation'

@@ -9,14 +9,21 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -72,7 +79,8 @@ class MySqlEnvironmentIT {
     @Test
     void migrationIsValidEmptyAndNonDestructive() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("1");
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("2");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_draw_session", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_release", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo("+00:00");
@@ -145,6 +153,76 @@ class MySqlEnvironmentIT {
             jdbc.update("DELETE FROM knowledge_release WHERE id = ?", id);
             Files.deleteIfExists(artifact);
         }
+    }
+
+    @Test
+    void onlyOneConcurrentSelectionWinsAndMatchesTheStoredLayout() throws Exception {
+        String id = http.postForObject("/api/v1/draw-sessions", null, JsonNode.class).path("sessionId").asText();
+        String path = "/api/v1/draw-sessions/" + id;
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> chooseWhenReady(path, 1, ready, start));
+            var second = pool.submit(() -> chooseWhenReady(path, 78, ready, start));
+            boolean bothReady = ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            assertThat(bothReady).isTrue();
+            var a = first.get(10, TimeUnit.SECONDS);
+            var b = second.get(10, TimeUnit.SECONDS);
+            assertThat(java.util.List.of(a.getStatusCode(), b.getStatusCode()))
+                    .containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+            var winner = a.getStatusCode().equals(HttpStatus.OK) ? a.getBody() : b.getBody();
+            var selection = winner.path("selection");
+            int position = selection.path("position").asInt();
+            assertThat(jdbc.queryForObject("SELECT selected_position FROM tarot_draw_session WHERE id = ?",
+                    Integer.class, id)).isEqualTo(position);
+            String prefix = "$[" + (position - 1) + "].";
+            var layout = jdbc.queryForMap("""
+                    SELECT JSON_UNQUOTE(JSON_EXTRACT(deck_layout, ?)) AS card_id,
+                           JSON_UNQUOTE(JSON_EXTRACT(deck_layout, ?)) AS card_orientation
+                    FROM tarot_draw_session WHERE id = ?
+                    """, prefix + "cardId", prefix + "orientation", id);
+            assertThat(selection.path("cardId").asText()).isEqualTo(layout.get("card_id"));
+            assertThat(selection.path("orientation").asText()).isEqualTo(layout.get("card_orientation"));
+            assertThat(http.getForObject(path, JsonNode.class)).isEqualTo(winner);
+            assertThat(choose(path, position).getBody()).isEqualTo(winner);
+        } finally {
+            jdbc.update("DELETE FROM tarot_draw_session WHERE id = ?", id);
+        }
+    }
+
+    @Test
+    void expiredMysqlSessionCannotBeReadOrSelectedAndIsRemovedOnCreation() {
+        String id = http.postForObject("/api/v1/draw-sessions", null, JsonNode.class).path("sessionId").asText();
+        String path = "/api/v1/draw-sessions/" + id;
+        try {
+            jdbc.update("UPDATE tarot_draw_session SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE id = ?", id);
+            assertThat(http.getForEntity(path, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(choose(path, 1).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            String next = http.postForObject("/api/v1/draw-sessions", null, JsonNode.class).path("sessionId").asText();
+            try {
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_draw_session WHERE id = ?",
+                        Integer.class, id)).isZero();
+            } finally {
+                jdbc.update("DELETE FROM tarot_draw_session WHERE id = ?", next);
+            }
+        } finally {
+            jdbc.update("DELETE FROM tarot_draw_session WHERE id = ?", id);
+        }
+    }
+
+    private ResponseEntity<JsonNode> chooseWhenReady(String path, int position, CountDownLatch ready,
+                                                       CountDownLatch start) throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent draw request did not start.");
+        }
+        return choose(path, position);
+    }
+
+    private ResponseEntity<JsonNode> choose(String path, int position) {
+        return http.exchange(path + "/selection", HttpMethod.PUT, new HttpEntity<>(Map.of("position", position)),
+                JsonNode.class);
     }
 
     private String knowledgeStatus() {

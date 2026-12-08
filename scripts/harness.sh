@@ -98,6 +98,12 @@ smoke() (
     --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul","at":"2024-04-08T18:00:00Z"}' > "$smoke_dir/transits.json"
   curl -sS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/knowledge/release" \
     --output "$smoke_dir/knowledge.json" --write-out "%{http_code}" > "$smoke_dir/knowledge-status.txt"
+  curl -fsS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:$local_port/api/v1/draw-sessions" > "$smoke_dir/draw-open.json"
+  draw_id="$(python3 -c 'import json, sys, uuid; print(uuid.UUID(json.load(open(sys.argv[1]))["sessionId"]))' "$smoke_dir/draw-open.json")"
+  draw_url="http://127.0.0.1:$local_port/api/v1/draw-sessions/$draw_id"
+  curl -fsS --connect-timeout 1 --max-time 3 -X PUT "$draw_url/selection" \
+    -H 'Content-Type: application/json' --data '{"position":17}' > "$smoke_dir/draw-selected.json"
+  curl -fsS --connect-timeout 1 --max-time 3 "$draw_url" > "$smoke_dir/draw-read.json"
   python3 - "$smoke_dir" <<'PY'
 import datetime
 import json
@@ -113,6 +119,9 @@ moon = json.loads((folder / 'moon.json').read_text())
 transits = json.loads((folder / 'transits.json').read_text())
 knowledge = json.loads((folder / 'knowledge.json').read_text())
 knowledge_status = (folder / 'knowledge-status.txt').read_text()
+draw_open = json.loads((folder / 'draw-open.json').read_text())
+draw_selected = json.loads((folder / 'draw-selected.json').read_text())
+draw_read = json.loads((folder / 'draw-read.json').read_text())
 expected = {
     'astronomy': 'PILOT_AVAILABLE', 'knowledge': 'NOT_LOADED',
     'reading': 'NOT_IMPLEMENTED', 'externalGenerativeAi': 'DISABLED',
@@ -149,11 +158,21 @@ if (
     raise SystemExit('패키징한 API의 트랜짓 응답이 일치하지 않습니다.')
 if knowledge_status != '404' or knowledge.get('code') != 'NO_PUBLISHED_KNOWLEDGE':
     raise SystemExit('패키징한 API의 발행 지식 미등록 상태가 일치하지 않습니다.')
+if (
+    draw_open.get('state') != 'OPEN'
+    or draw_open.get('positionCount') != 78
+    or draw_open.get('selection') is not None
+    or 'layout' in draw_open
+    or draw_selected.get('state') != 'SELECTED'
+    or draw_selected.get('selection', {}).get('position') != 17
+    or draw_selected != draw_read
+):
+    raise SystemExit('패키징한 API의 타로 선택 응답이 일치하지 않습니다.')
 report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
     'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky, 'chart': chart,
-    'moonPhase': moon, 'transits': transits, 'knowledge': knowledge,
+    'moonPhase': moon, 'transits': transits, 'knowledge': knowledge, 'tarotDraw': draw_selected,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print('Packaged HTTP smoke: PASS')
