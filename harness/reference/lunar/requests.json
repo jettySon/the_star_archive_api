@@ -1,0 +1,33 @@
+{
+  "retrievedAtUtc": "2026-12-08T01:32:39Z",
+  "requests": [
+    {
+      "source": "USNO",
+      "apiVersion": "4.0.1",
+      "url": "https://aa.usno.navy.mil/api/moon/phases/date?date=1900-01-01&nump=8",
+      "rawFile": "usno-1900.json",
+      "sha256": "acb8d34cdd0d1433c1fdfb746d3f0d2c2170794499d87cbf12fcdbda70c35c6d"
+    },
+    {
+      "source": "USNO",
+      "apiVersion": "4.0.1",
+      "url": "https://aa.usno.navy.mil/api/moon/phases/date?date=2024-04-01&nump=8",
+      "rawFile": "usno-2024.json",
+      "sha256": "edea056b4f8cb37b17a763f7ce56fca74f8c096ade912dd172684db2658f6b00"
+    },
+    {
+      "source": "USNO",
+      "apiVersion": "4.0.1",
+      "url": "https://aa.usno.navy.mil/api/moon/phases/date?date=2050-10-01&nump=8",
+      "rawFile": "usno-2050.json",
+      "sha256": "427cd84c87f9918e4ed21a841af9b04bd502ca77477d74a3e7e4dfc6df5c2a77"
+    },
+    {
+      "source": "JPL",
+      "apiVersion": "1.2",
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=301&OBJ_DATA=NO&EPHEM_TYPE=OBSERVER&CENTER=500%40399&TIME_TYPE=UT&TLIST_TYPE=JD&TLIST=%272415020.5000000000%27%20%272415202.2500000000%27%20%272419461.6354166665%27%20%272428158.8750000000%27%20%272431682.5000000000%27%20%272437684.5000000000%27%20%272441499.5104166665%27%20%272446384.7083333335%27%20%272450450.0236111111%27%20%272455363.0937500000%27%20%272460409.2500000000%27%20%272460416.3006944442%27%20%272460424.4923611111%27%20%272462867.4583333335%27%20%272465442.6347222221%27%20%272468059.8333333335%27%20%272469807.5000000000%27%20%272470172.4999884260%27&CAL_TYPE=GREGORIAN&QUANTITIES=10&APPARENT=AIRLESS&CSV_FORMAT=YES&EXTRA_PREC=YES&TIME_DIGITS=SECONDS&CAL_FORMAT=BOTH",
+      "rawFile": "horizons-illumination.json",
+      "sha256": "f5dd1c243a6452438063a1d6b7523fe5aa6f4da26ce34ba8566ab6204b62e21b"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import dev.stararchive.api.application.port.EphemerisPort;
 import dev.stararchive.api.domain.CelestialPosition;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import dev.stararchive.api.domain.CelestialPosition.Provenance;
+import dev.stararchive.api.domain.LunarPhase;
 import io.github.cosinekitty.astronomy.Aberration;
 import io.github.cosinekitty.astronomy.Astronomy;
 import io.github.cosinekitty.astronomy.Time;
@@ -35,15 +36,11 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
 
     @Override
     public List<CelestialPosition> positionsAt(Instant at, Set<Body> bodies) {
-        if (!COVERAGE.includes(at) || at.getNano() % 1_000_000 != 0) {
-            throw new IllegalArgumentException("The instant must be in coverage and at millisecond precision.");
-        }
+        Time time = calculationTime(at);
         if (bodies.isEmpty() || !TARGETS.keySet().containsAll(bodies)) {
             throw new IllegalArgumentException("At least one supported celestial body is required.");
         }
 
-        // The library caches intermediate values on Time, so it belongs to this call.
-        Time time = Time.fromMillisecondsSince1970(at.toEpochMilli());
         return COVERAGE.bodies().stream()
                 .filter(bodies::contains)
                 .map(body -> {
@@ -52,5 +49,21 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
                     return new CelestialPosition(at, body, ecliptic.getElon(), ecliptic.getElat(), Provenance.COMPUTED);
                 })
                 .toList();
+    }
+
+    @Override
+    public LunarPhase lunarPhaseAt(Instant at) {
+        Time time = calculationTime(at);
+        double longitude = Astronomy.moonPhase(time);
+        double illuminated = Astronomy.illumination(io.github.cosinekitty.astronomy.Body.Moon, time).getPhaseFraction();
+        return new LunarPhase(at, longitude, illuminated);
+    }
+
+    private static Time calculationTime(Instant at) {
+        if (!COVERAGE.includes(at) || at.getNano() % 1_000_000 != 0) {
+            throw new IllegalArgumentException("The instant must be in coverage and at millisecond precision.");
+        }
+        // The library caches intermediate values on Time, so it belongs to this call.
+        return Time.fromMillisecondsSince1970(at.toEpochMilli());
     }
 }

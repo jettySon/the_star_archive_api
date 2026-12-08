@@ -2,6 +2,7 @@ package dev.stararchive.api.application.port;
 
 import dev.stararchive.api.domain.CelestialPosition;
 import dev.stararchive.api.domain.CelestialPosition.Body;
+import dev.stararchive.api.domain.LunarPhase;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -11,6 +12,8 @@ public interface EphemerisPort {
     Coverage coverage();
 
     List<CelestialPosition> positionsAt(Instant at, Set<Body> bodies);
+
+    LunarPhase lunarPhaseAt(Instant at);
 
     record Coverage(
             Instant fromInclusive,

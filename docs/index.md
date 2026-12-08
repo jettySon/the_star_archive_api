@@ -9,6 +9,7 @@
 7. [천체 계산 후보 비교](decisions/0002-ephemeris-validation.md)
 8. [천체 조회 API 시범 운영](decisions/0003-sky-api-pilot.md)
 9. [출생 차트 미리보기](decisions/0004-chart-preview.md)
-10. [작업 계획 양식](exec-plans/TEMPLATE.md)
+10. [달 위상과 기본 트랜짓](decisions/0005-lunar-phase-and-transits.md)
+11. [작업 계획 양식](exec-plans/TEMPLATE.md)
 
 개발 현황, 작업 기록, 비공개 설계 링크는 Git에서 제외되는 `.local/`에 모읍니다. 새 실행 계획에는 작업 계획 양식을 사용합니다.

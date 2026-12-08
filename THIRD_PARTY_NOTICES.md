@@ -6,4 +6,4 @@ Spring Boot·Maven·Flyway·MySQL Connector/J·MySQL Docker 이미지·JUnit·Ar
 
 Astronomy Engine JVM 2.1.19는 MIT 라이선스이며 천체 조회에 사용한다. 배포 JAR의 `META-INF/licenses/astronomy-engine.txt`에 라이선스와 저작권 고지를 포함한다. [라이선스와 저작권 고지](https://github.com/cosinekitty/astronomy/blob/v2.1.19/LICENSE)
 
-회귀 검사의 원본 기준 자료는 NASA/JPL Solar System Dynamics Group의 Horizons On-Line Ephemeris System에서 취득했다. 요청 조건, 출처, 응답 원본을 함께 보존한다. [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) · [기준 자료](harness/reference/README.md)
+회귀 검사의 천체 좌표와 달 조명 기준은 NASA/JPL Horizons에서, 주요 달 위상 시각은 미국 해군천문대 Astronomical Applications Department에서 취득했다. 요청 조건, 출처, 응답 원본을 함께 보존한다. [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) · [USNO 주요 달 위상](https://aa.usno.navy.mil/data/MoonPhases) · [기준 자료](harness/reference/README.md)

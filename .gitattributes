@@ -2,3 +2,6 @@
 mvnw text eol=lf
 *.sh text eol=lf
 *.cmd text eol=crlf
+
+# Preserve USNO response bytes for the recorded SHA-256 digests.
+harness/reference/lunar/usno-*.json -text whitespace=-blank-at-eol

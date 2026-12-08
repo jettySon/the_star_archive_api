@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: The Star Archive API
   version: 0.1.0-SNAPSHOT
-  description: Local system status, geocentric sky positions and birth chart preview.
+  description: Local sky positions, lunar phase, birth chart preview and natal transits.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -72,18 +72,7 @@ paths:
       summary: Pilot geocentric ecliptic positions at a supplied instant
       description: Use a general sky timestamp. The response contains computed coordinates and the supported range.
       parameters:
-        - name: at
-          in: query
-          required: true
-          description: >
-            ISO 8601 timestamp with seconds and an explicit offset. Use up to three fractional digits
-            and percent-encode a plus sign in the query. The normalized instant must be at or after
-            1900-01-01T00:00:00Z and before 2051-01-01T00:00:00Z.
-          schema:
-            type: string
-            format: date-time
-            pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
-          example: '2024-03-21T12:00:00Z'
+        - $ref: '#/components/parameters/SkyTimestamp'
         - name: bodies
           in: query
           required: false
@@ -112,6 +101,35 @@ paths:
                 $ref: '#/components/schemas/SkyResponse'
         '400':
           description: Timestamp or body selection rejected
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SkyProblem'
+  /api/v1/sky/moon-phase:
+    get:
+      operationId: moonPhaseAt
+      summary: Geocentric lunar phase and illuminated fraction at an instant
+      parameters:
+        - $ref: '#/components/parameters/SkyTimestamp'
+      responses:
+        '200':
+          description: Computed Moon-Sun longitude difference and illuminated fraction
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoonPhaseResponse'
+        '400':
+          description: Invalid timestamp or timestamp outside ephemeris coverage
           headers:
             Cache-Control:
               schema:
@@ -165,7 +183,63 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ChartPreviewProblem'
+  /api/v1/charts/transits:
+    post:
+      operationId: natalTransits
+      summary: Compare supported sky bodies with a timed birth chart
+      description: >
+        Calculates the shortest geocentric ecliptic longitude difference for each transit and natal
+        body pair. Major aspects within the versioned orb are returned in ascending orb order.
+        Birth data is processed locally from the request body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransitRequest'
+            example:
+              birthDate: '2024-03-21'
+              timeZone: Asia/Seoul
+              birthTime: '21:00'
+              at: '2024-04-08T18:00:00Z'
+      responses:
+        '200':
+          description: Computed matches with longitude values and per-match orb
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransitResponse'
+        '400':
+          description: Invalid birth input, ambiguous local time or instant outside ephemeris coverage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/TransitProblem'
 components:
+  parameters:
+    SkyTimestamp:
+      name: at
+      in: query
+      required: true
+      description: >
+        ISO 8601 timestamp with seconds and an explicit offset. Use up to three fractional digits
+        and percent-encode a plus sign in the query. The normalized instant must be at or after
+        1900-01-01T00:00:00Z and before 2051-01-01T00:00:00Z.
+      schema:
+        type: string
+        format: date-time
+        pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
+      example: '2024-03-21T12:00:00Z'
   schemas:
     SkyBody:
       type: string
@@ -393,3 +467,133 @@ components:
           description: Offsets applicable to a repeated or offset-mismatched local time.
           items:
             type: string
+    MoonPhaseResponse:
+      type: object
+      additionalProperties: false
+      required: [at, coverage, phase, phaseLongitudeDeg, illuminatedFraction]
+      properties:
+        at:
+          type: string
+          format: date-time
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        phase:
+          type: string
+          description: Nearest named phase sector, centered at multiples of 45 degrees.
+          enum:
+            - NEW_MOON
+            - WAXING_CRESCENT
+            - FIRST_QUARTER
+            - WAXING_GIBBOUS
+            - FULL_MOON
+            - WANING_GIBBOUS
+            - LAST_QUARTER
+            - WANING_CRESCENT
+        phaseLongitudeDeg:
+          $ref: '#/components/schemas/EclipticLongitude'
+        illuminatedFraction:
+          type: number
+          minimum: 0
+          maximum: 1
+    TransitRequest:
+      type: object
+      additionalProperties: false
+      required: [birthDate, timeZone, birthTime, at]
+      properties:
+        birthDate:
+          $ref: '#/components/schemas/ChartPreviewRequest/properties/birthDate'
+        timeZone:
+          $ref: '#/components/schemas/ChartPreviewRequest/properties/timeZone'
+        birthTime:
+          allOf:
+            - $ref: '#/components/schemas/ChartPreviewRequest/properties/birthTime'
+            - type: string
+        utcOffset:
+          $ref: '#/components/schemas/ChartPreviewRequest/properties/utcOffset'
+        at:
+          $ref: '#/components/parameters/SkyTimestamp/schema'
+    TransitResponse:
+      type: object
+      additionalProperties: false
+      required: [birthAt, birthTimePrecision, at, coverage, ruleSet, maxOrbDeg, matches]
+      properties:
+        birthAt:
+          type: string
+          format: date-time
+        birthTimePrecision:
+          $ref: '#/components/schemas/TimedChartPreview/properties/timePrecision'
+        at:
+          type: string
+          format: date-time
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        ruleSet:
+          type: string
+          const: MAJOR_LONGITUDE_ASPECTS_V1
+        maxOrbDeg:
+          type: number
+          const: 3
+        matches:
+          type: array
+          maxItems: 9
+          items:
+            $ref: '#/components/schemas/TransitAspectMatch'
+    TransitAspectMatch:
+      type: object
+      additionalProperties: false
+      required: [transitBody, natalBody, aspect, transitLongitudeDeg, natalLongitudeDeg, separationDeg, aspectAngleDeg, orbDeg]
+      properties:
+        transitBody:
+          $ref: '#/components/schemas/SkyBody'
+        natalBody:
+          $ref: '#/components/schemas/SkyBody'
+        aspect:
+          type: string
+          enum: [CONJUNCTION, SEXTILE, SQUARE, TRINE, OPPOSITION]
+        transitLongitudeDeg:
+          $ref: '#/components/schemas/EclipticLongitude'
+        natalLongitudeDeg:
+          $ref: '#/components/schemas/EclipticLongitude'
+        separationDeg:
+          type: number
+          minimum: 0
+          maximum: 180
+        aspectAngleDeg:
+          type: number
+          enum: [0, 60, 90, 120, 180]
+        orbDeg:
+          type: number
+          minimum: 0
+          maximum: 3
+    TransitProblem:
+      type: object
+      required: [type, title, status, detail, instance, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          const: 400
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - INVALID_BIRTH_DATE
+            - INVALID_BIRTH_TIME
+            - INVALID_TIME_ZONE
+            - INVALID_UTC_OFFSET
+            - UTC_OFFSET_REQUIRES_BIRTH_TIME
+            - NONEXISTENT_LOCAL_TIME
+            - AMBIGUOUS_LOCAL_TIME
+            - OUTSIDE_EPHEMERIS_COVERAGE
+            - BIRTH_TIME_REQUIRED
+            - INVALID_TIMESTAMP
+            - TRANSIT_OUTSIDE_EPHEMERIS_COVERAGE
+        validOffsets:
+          $ref: '#/components/schemas/ChartPreviewProblem/properties/validOffsets'

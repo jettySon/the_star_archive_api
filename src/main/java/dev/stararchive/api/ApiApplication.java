@@ -1,6 +1,7 @@
 package dev.stararchive.api;
 
 import dev.stararchive.api.application.chart.ChartPreviewService;
+import dev.stararchive.api.application.chart.TransitService;
 import dev.stararchive.api.application.port.EphemerisPort;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -15,5 +16,10 @@ public class ApiApplication {
     @Bean
     ChartPreviewService chartPreviewService(EphemerisPort ephemeris) {
         return new ChartPreviewService(ephemeris);
+    }
+
+    @Bean
+    TransitService transitService(EphemerisPort ephemeris) {
+        return new TransitService(ephemeris);
     }
 }

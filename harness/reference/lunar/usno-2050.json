@@ -1,0 +1,65 @@
+{
+  "apiversion": "4.0.1", 
+  "day": 1, 
+  "month": 10, 
+  "numphases": 8, 
+  "phasedata": [
+    {
+      "day": 7, 
+      "month": 10, 
+      "phase": "Last Quarter", 
+      "time": "16:32", 
+      "year": 2050
+    }, 
+    {
+      "day": 15, 
+      "month": 10, 
+      "phase": "New Moon", 
+      "time": "20:48", 
+      "year": 2050
+    }, 
+    {
+      "day": 23, 
+      "month": 10, 
+      "phase": "First Quarter", 
+      "time": "12:10", 
+      "year": 2050
+    }, 
+    {
+      "day": 30, 
+      "month": 10, 
+      "phase": "Full Moon", 
+      "time": "03:16", 
+      "year": 2050
+    }, 
+    {
+      "day": 6, 
+      "month": 11, 
+      "phase": "Last Quarter", 
+      "time": "09:57", 
+      "year": 2050
+    }, 
+    {
+      "day": 14, 
+      "month": 11, 
+      "phase": "New Moon", 
+      "time": "13:41", 
+      "year": 2050
+    }, 
+    {
+      "day": 21, 
+      "month": 11, 
+      "phase": "First Quarter", 
+      "time": "20:25", 
+      "year": 2050
+    }, 
+    {
+      "day": 28, 
+      "month": 11, 
+      "phase": "Full Moon", 
+      "time": "15:09", 
+      "year": 2050
+    }
+  ], 
+  "year": 2050
+}

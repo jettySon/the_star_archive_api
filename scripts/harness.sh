@@ -91,6 +91,11 @@ smoke() (
   curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/charts/preview" \
     -H 'Content-Type: application/json' \
     --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul"}' > "$smoke_dir/chart.json"
+  curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky/moon-phase" \
+    --data-urlencode "at=2024-04-08T18:21:00Z" > "$smoke_dir/moon.json"
+  curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/charts/transits" \
+    -H 'Content-Type: application/json' \
+    --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul","at":"2024-04-08T18:00:00Z"}' > "$smoke_dir/transits.json"
   python3 - "$smoke_dir" <<'PY'
 import datetime
 import json
@@ -102,6 +107,8 @@ health = json.loads((folder / 'health.json').read_text())
 status = json.loads((folder / 'status.json').read_text())
 sky = json.loads((folder / 'sky.json').read_text())
 chart = json.loads((folder / 'chart.json').read_text())
+moon = json.loads((folder / 'moon.json').read_text())
+transits = json.loads((folder / 'transits.json').read_text())
 expected = {
     'astronomy': 'PILOT_AVAILABLE', 'knowledge': 'NOT_LOADED',
     'reading': 'NOT_IMPLEMENTED', 'externalGenerativeAi': 'DISABLED',
@@ -127,10 +134,20 @@ if (
     or chart['positions'][0] != positions[0]
 ):
     raise SystemExit('패키징한 API의 출생 차트 응답이 일치하지 않습니다.')
+if moon.get('phase') != 'NEW_MOON' or not 0 <= moon.get('illuminatedFraction', -1) < 0.001:
+    raise SystemExit('패키징한 API의 달 위상 응답이 일치하지 않습니다.')
+if (
+    transits.get('birthAt') != chart['at']
+    or transits.get('ruleSet') != 'MAJOR_LONGITUDE_ASPECTS_V1'
+    or transits.get('maxOrbDeg') != 3
+    or len(transits.get('matches', [])) != 4
+):
+    raise SystemExit('패키징한 API의 트랜짓 응답이 일치하지 않습니다.')
 report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
     'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky, 'chart': chart,
+    'moonPhase': moon, 'transits': transits,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print('Packaged HTTP smoke: PASS')

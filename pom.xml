@@ -116,6 +116,10 @@
         <directory>harness/reference/horizons</directory>
         <targetPath>reference/horizons</targetPath>
       </testResource>
+      <testResource>
+        <directory>harness/reference/lunar</directory>
+        <targetPath>reference/lunar</targetPath>
+      </testResource>
     </testResources>
     <plugins>
       <plugin>
