@@ -88,6 +88,9 @@ smoke() (
   curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/system/status" > "$smoke_dir/status.json"
   curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky" \
     --data-urlencode "at=2024-03-21T21:00:00+09:00" --data-urlencode "bodies=SUN" > "$smoke_dir/sky.json"
+  curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/charts/preview" \
+    -H 'Content-Type: application/json' \
+    --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul"}' > "$smoke_dir/chart.json"
   python3 - "$smoke_dir" <<'PY'
 import datetime
 import json
@@ -98,6 +101,7 @@ folder = Path(sys.argv[1])
 health = json.loads((folder / 'health.json').read_text())
 status = json.loads((folder / 'status.json').read_text())
 sky = json.loads((folder / 'sky.json').read_text())
+chart = json.loads((folder / 'chart.json').read_text())
 expected = {
     'astronomy': 'PILOT_AVAILABLE', 'knowledge': 'NOT_LOADED',
     'reading': 'NOT_IMPLEMENTED', 'externalGenerativeAi': 'DISABLED',
@@ -114,10 +118,19 @@ if (
     or abs(positions[0]['longitudeDeg'] - 1.3610261) > 1 / 60
 ):
     raise SystemExit('패키징한 API의 천체 조회 응답이 일치하지 않습니다.')
+if (
+    chart.get('timePrecision') != 'MINUTE'
+    or chart.get('utcOffset') != '+09:00'
+    or chart.get('at') != sky['at']
+    or chart.get('coverage') != sky['coverage']
+    or len(chart.get('positions', [])) != 3
+    or chart['positions'][0] != positions[0]
+):
+    raise SystemExit('패키징한 API의 출생 차트 응답이 일치하지 않습니다.')
 report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
-    'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky,
+    'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky, 'chart': chart,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print('Packaged HTTP smoke: PASS')

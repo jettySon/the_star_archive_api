@@ -5,10 +5,11 @@
 ```text
 adapter.web ──▶ application.port ──▶ domain
 adapter.persistence / adapter.astronomy ──▶ application.port
+adapter.web ──▶ application.chart ──▶ application.port
 ApiApplication: 실행과 구성
 ```
 
-`adapter.web`의 천체 조회 컨트롤러는 EphemerisPort로 조회한다. Astronomy Engine과 시간계 근사는 `adapter.astronomy`에서 다루며, 지원 범위와 계산 메타데이터는 포트에서 제공한다. KnowledgeReleasePort 구현은 후속 기능에서 연결한다.
+`adapter.web`의 천체 조회 컨트롤러는 EphemerisPort로 조회한다. Astronomy Engine과 시간계 근사는 `adapter.astronomy`에서 다루며, 지원 범위와 계산 메타데이터는 포트에서 제공한다. 출생 차트 미리보기는 application.chart에서 지역 시간대를 UTC로 해석한 뒤 같은 포트로 계산한다. KnowledgeReleasePort 구현은 후속 기능에서 연결한다.
 
 코어는 순수 Java로 유지한다. ArchUnit은 코어의 의존성 방향과 Astronomy Engine 참조가 계산 어댑터에 한정되는지를 검사한다. JPL 응답은 테스트의 고정 비교 자료로 사용한다.
 

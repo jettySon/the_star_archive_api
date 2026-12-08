@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: The Star Archive API
   version: 0.1.0-SNAPSHOT
-  description: Local system status and pilot geocentric sky positions.
+  description: Local system status, geocentric sky positions and birth chart preview.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -121,6 +121,50 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/SkyProblem'
+  /api/v1/charts/preview:
+    post:
+      operationId: previewBirthChart
+      summary: Compute a geocentric birth chart preview
+      description: >
+        The IANA time zone resolves the local birth date and time. Without a birth time,
+        the preview returns UTC windows and sampled coordinate ranges. Request data is processed
+        in memory using local time zone rules and ephemeris.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChartPreviewRequest'
+            examples:
+              withTime:
+                value: {birthDate: '2024-03-21', timeZone: Asia/Seoul, birthTime: '21:00'}
+              dateOnly:
+                value: {birthDate: '2024-03-20', timeZone: UTC}
+      responses:
+        '200':
+          description: Coordinates at the resolved instant or sampled ranges for the local date
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/TimedChartPreview'
+                  - $ref: '#/components/schemas/DateOnlyChartPreview'
+        '400':
+          description: Invalid request, skipped civil time, unresolved overlap or time outside support
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ChartPreviewProblem'
 components:
   schemas:
     SkyBody:
@@ -135,58 +179,66 @@ components:
           type: string
           format: date-time
         coverage:
-          type: object
-          additionalProperties: false
-          required: [fromInclusive, toExclusive, bodies, coordinateFrame, timeConvention, engine, engineVersion]
-          properties:
-            fromInclusive:
-              type: string
-              format: date-time
-              const: '1900-01-01T00:00:00Z'
-            toExclusive:
-              type: string
-              format: date-time
-              const: '2051-01-01T00:00:00Z'
-            bodies:
-              type: array
-              const: [SUN, MOON, MERCURY]
-            coordinateFrame:
-              type: string
-              const: GEOCENTRIC_TRUE_ECLIPTIC_OF_DATE
-            timeConvention:
-              type: string
-              const: UTC_AS_UT_APPROXIMATION
-            engine:
-              type: string
-              const: Astronomy Engine
-            engineVersion:
-              type: string
-              const: '2.1.19'
+          $ref: '#/components/schemas/EphemerisCoverage'
         positions:
+          $ref: '#/components/schemas/ComputedPositions'
+    EphemerisCoverage:
+      type: object
+      additionalProperties: false
+      required: [fromInclusive, toExclusive, bodies, coordinateFrame, timeConvention, engine, engineVersion]
+      properties:
+        fromInclusive:
+          type: string
+          format: date-time
+          const: '1900-01-01T00:00:00Z'
+        toExclusive:
+          type: string
+          format: date-time
+          const: '2051-01-01T00:00:00Z'
+        bodies:
           type: array
-          minItems: 1
-          maxItems: 3
-          items:
-            type: object
-            additionalProperties: false
-            required: [at, body, longitudeDeg, latitudeDeg, provenance]
-            properties:
-              at:
-                type: string
-                format: date-time
-              body:
-                $ref: '#/components/schemas/SkyBody'
-              longitudeDeg:
-                type: number
-                minimum: 0
-                exclusiveMaximum: 360
-              latitudeDeg:
-                type: number
-                minimum: -90
-                maximum: 90
-              provenance:
-                type: string
-                const: COMPUTED
+          const: [SUN, MOON, MERCURY]
+        coordinateFrame:
+          type: string
+          const: GEOCENTRIC_TRUE_ECLIPTIC_OF_DATE
+        timeConvention:
+          type: string
+          const: UTC_AS_UT_APPROXIMATION
+        engine:
+          type: string
+          const: Astronomy Engine
+        engineVersion:
+          type: string
+          const: '2.1.19'
+    ComputedPositions:
+      type: array
+      minItems: 1
+      maxItems: 3
+      items:
+        type: object
+        additionalProperties: false
+        required: [at, body, longitudeDeg, latitudeDeg, provenance]
+        properties:
+          at:
+            type: string
+            format: date-time
+          body:
+            $ref: '#/components/schemas/SkyBody'
+          longitudeDeg:
+            $ref: '#/components/schemas/EclipticLongitude'
+          latitudeDeg:
+            $ref: '#/components/schemas/EclipticLatitude'
+          provenance:
+            type: string
+            const: COMPUTED
+    EclipticLongitude:
+      type: number
+      minimum: 0
+      exclusiveMaximum: 360
+    EclipticLatitude:
+      type: number
+      minimum: -90
+      maximum: 90
     SkyProblem:
       type: object
       required: [type, title, status, detail, instance, code]
@@ -205,3 +257,139 @@ components:
         code:
           type: string
           enum: [INVALID_TIMESTAMP, TIMESTAMP_OUT_OF_RANGE, UNSUPPORTED_BODY, DUPLICATE_BODY]
+    ChartPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [birthDate, timeZone]
+      properties:
+        birthDate:
+          type: string
+          format: date
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        timeZone:
+          type: string
+          description: IANA time zone ID supported by the JDK, such as Asia/Seoul or UTC.
+        birthTime:
+          description: Optional local clock time. Omit or use null when unknown.
+          type: [string, 'null']
+          pattern: '^\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$'
+        utcOffset:
+          description: For a repeated local time, select an offset from the error response.
+          type: [string, 'null']
+          pattern: '^(Z|[+-]\d{2}:\d{2}(:\d{2})?)$'
+    TimedChartPreview:
+      type: object
+      additionalProperties: false
+      required: [timePrecision, at, utcOffset, coverage, positions]
+      properties:
+        timePrecision:
+          type: string
+          enum: [MINUTE, SECOND, FRACTIONAL_SECOND]
+        at:
+          type: string
+          format: date-time
+        utcOffset:
+          type: string
+          description: Offset used for the calculation, including offset seconds when applicable.
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        positions:
+          $ref: '#/components/schemas/ComputedPositions'
+    DateOnlyChartPreview:
+      type: object
+      additionalProperties: false
+      required: [timePrecision, coverage, timeWindows, sampleStepMinutes, sampleCount, sampledRanges]
+      properties:
+        timePrecision:
+          type: string
+          const: DATE_ONLY
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        timeWindows:
+          type: array
+          minItems: 1
+          description: UTC ranges whose instants belong to the given local date.
+          items:
+            type: object
+            additionalProperties: false
+            required: [fromInclusive, toExclusive]
+            properties:
+              fromInclusive:
+                type: string
+                format: date-time
+              toExclusive:
+                type: string
+                format: date-time
+        sampleStepMinutes:
+          type: integer
+          const: 15
+        sampleCount:
+          type: integer
+          minimum: 1
+          description: Number of sampled instants per body, including the final millisecond in each window.
+        sampledRanges:
+          type: array
+          minItems: 3
+          maxItems: 3
+          description: Coordinate ranges observed at sampled instants.
+          items:
+            type: object
+            additionalProperties: false
+            required: [body, longitudeArc, latitudeRange]
+            properties:
+              body:
+                $ref: '#/components/schemas/SkyBody'
+              longitudeArc:
+                type: object
+                additionalProperties: false
+                required: [fromDeg, toDeg, wrapsZero]
+                properties:
+                  fromDeg:
+                    $ref: '#/components/schemas/EclipticLongitude'
+                  toDeg:
+                    $ref: '#/components/schemas/EclipticLongitude'
+                  wrapsZero:
+                    type: boolean
+                    description: The sampled arc continues from 360 degrees through 0 degrees.
+              latitudeRange:
+                type: object
+                additionalProperties: false
+                required: [minDeg, maxDeg]
+                properties:
+                  minDeg:
+                    $ref: '#/components/schemas/EclipticLatitude'
+                  maxDeg:
+                    $ref: '#/components/schemas/EclipticLatitude'
+    ChartPreviewProblem:
+      type: object
+      required: [type, title, status, detail, instance, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          const: 400
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - INVALID_BIRTH_DATE
+            - INVALID_BIRTH_TIME
+            - INVALID_TIME_ZONE
+            - INVALID_UTC_OFFSET
+            - UTC_OFFSET_REQUIRES_BIRTH_TIME
+            - NONEXISTENT_LOCAL_TIME
+            - AMBIGUOUS_LOCAL_TIME
+            - NONEXISTENT_LOCAL_DATE
+            - OUTSIDE_EPHEMERIS_COVERAGE
+        validOffsets:
+          type: array
+          description: Offsets applicable to a repeated or offset-mismatched local time.
+          items:
+            type: string
