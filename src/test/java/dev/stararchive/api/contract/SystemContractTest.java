@@ -1,0 +1,49 @@
+package dev.stararchive.api.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.test.context.ActiveProfiles;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("harness")
+class SystemContractTest {
+    @Autowired
+    private TestRestTemplate http;
+
+    @Test
+    void localProcessStartsWithoutDatabaseOrAiCredentials() {
+        var health = http.getForEntity("/actuator/health", JsonNode.class);
+        assertThat(health.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(health.getBody().path("status").asText()).isEqualTo("UP");
+        assertThat(health.getBody().has("components")).isFalse();
+
+        var status = http.getForEntity("/api/v1/system/status", JsonNode.class);
+        assertThat(status.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(status.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(status.getBody().path("stage").asText()).isEqualTo("ENVIRONMENT_ONLY");
+        assertThat(status.getBody().path("capabilities"))
+                .isEqualTo(new ObjectMapper().valueToTree(Map.of(
+                        "astronomy", "NOT_CONFIGURED",
+                        "knowledge", "NOT_LOADED",
+                        "reading", "NOT_IMPLEMENTED",
+                        "externalGenerativeAi", "DISABLED")));
+    }
+
+    @Test
+    void unconfiguredOriginsAreNotGrantedBrowserAccess() {
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setOrigin("https://untrusted.example");
+        var response = http.exchange("/api/v1/system/status",
+                org.springframework.http.HttpMethod.GET,
+                new org.springframework.http.HttpEntity<>(headers), String.class);
+        assertThat(response.getHeaders().getAccessControlAllowOrigin()).isNull();
+    }
+}

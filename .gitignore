@@ -1,0 +1,17 @@
+/target/
+/.cache/
+/.env
+/.env.*
+!/.env.example
+*.log
+*.pid
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+# Local project plans, private references and work notes.
+/.local/
+/harness/private/
+/harness/reports/
+!/harness/reports/.gitkeep

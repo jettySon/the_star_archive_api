@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "fixtures": [
+    {
+      "id": "synthetic-position-contract-001",
+      "path": "ephemeris/synthetic-position.json",
+      "kind": "SYNTHETIC",
+      "independentReference": false,
+      "purpose": "DATA_CONTRACT_ONLY"
+    }
+  ],
+  "accuracyReferenceCount": 0,
+  "publishedKnowledgeReleaseCount": 0
+}

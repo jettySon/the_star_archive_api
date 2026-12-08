@@ -1,0 +1,19 @@
+# 검증 명령과 완료 조건
+
+작업 디렉터리는 항상 `api`다. Maven 3.9.11은 Wrapper가 준비한다. Java 21을 사용한다.
+
+| 변경 | 필요한 명령 | 확인할 결과 |
+| --- | --- | --- |
+| Java·포트·패키지·fixture | `./scripts/harness.sh verify` | 컴파일·아키텍처·fixture·HTTP 통과, jar 생성 |
+| SQL·DB·Flyway·드라이버 | `./scripts/harness.sh verify-db` | 위 검사와 실제 MySQL 통합 검사 통과 |
+| 실행 설정·패키징·스크립트 | verify 후 `./scripts/harness.sh smoke` | 만든 jar의 HTTP 계약 통과, 시작한 프로세스 종료 |
+| 로컬 compose | `db-up`, `run-mysql` | 해당 DB health와 Flyway 적용 확인 |
+| 문서 | 링크·명령·현재 상태 대조 | 미구현 기능을 완료로 표시하지 않음 |
+
+Surefire는 `*Test`를, 명시적 with-db 프로필의 Failsafe는 `*IT`를 실행한다. 테스트가 하나도 없으면 실패한다. MySQL 테스트는 Docker 미실행을 성공 또는 skip으로 숨기지 않는다.
+
+JUnit/Failsafe 결과는 `target/surefire-reports`, `target/failsafe-reports`에 생성된다. 패키징 smoke 결과는 `harness/reports/smoke.json`, 실행 로그는 `.cache/smoke.*`에 남는다. 이 파일들은 Git에 넣지 않는다.
+
+MySQL 통합 검증은 Flyway 적용·검증, 빈 등록부, UTC 세션, utf8mb4, 한국어·이모지 왕복, 상태·발행 해시 제약을 확인한다. 지식 발행의 전체 업무 규칙이 구현됐다는 의미는 아니다.
+
+검증 결과에는 명령·날짜·결과·확인 범위를 기록한다. 개발 중 확인한 상세 결과와 후속 작업은 `.local/`의 실행 계획에 남긴다.

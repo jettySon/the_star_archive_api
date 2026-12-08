@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: astral-api
+  profiles:
+    default: standalone
+  mvc:
+    log-request-details: false
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  sql:
+    init:
+      mode: never
+server:
+  address: 127.0.0.1
+  port: ${API_PORT:8080}
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+logging:
+  level:
+    org.springframework.web: INFO
+    org.springframework.jdbc.core: INFO

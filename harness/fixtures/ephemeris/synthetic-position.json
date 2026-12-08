@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-position-contract-001",
+  "kind": "SYNTHETIC",
+  "purpose": "DATA_CONTRACT_ONLY",
+  "independentReference": false,
+  "source": null,
+  "position": {
+    "at": "2000-01-01T12:00:00Z",
+    "body": "SUN",
+    "longitudeDeg": 123.456,
+    "latitudeDeg": 0.0,
+    "provenance": "SYNTHETIC"
+  }
+}

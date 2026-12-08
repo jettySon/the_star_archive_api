@@ -1,0 +1,68 @@
+openapi: 3.1.0
+info:
+  title: The Star Archive API environment
+  version: 0.1.0-SNAPSHOT
+  description: Environment foundation only. No personal information or reading endpoints.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /actuator/health:
+    get:
+      operationId: processHealth
+      summary: Process health, independent of reading engine availability
+      responses:
+        '200':
+          description: Process is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [UP]
+        '503':
+          description: A configured health dependency is unavailable
+  /api/v1/system/status:
+    get:
+      operationId: systemStatus
+      summary: Current environment stage and unconfigured capabilities
+      responses:
+        '200':
+          description: Environment status
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [service, stage, capabilities]
+                properties:
+                  service:
+                    type: string
+                    const: astral-api
+                  stage:
+                    type: string
+                    const: ENVIRONMENT_ONLY
+                  capabilities:
+                    type: object
+                    additionalProperties: false
+                    required: [astronomy, knowledge, reading, externalGenerativeAi]
+                    properties:
+                      astronomy:
+                        type: string
+                        const: NOT_CONFIGURED
+                      knowledge:
+                        type: string
+                        const: NOT_LOADED
+                      reading:
+                        type: string
+                        const: NOT_IMPLEMENTED
+                      externalGenerativeAi:
+                        type: string
+                        const: DISABLED
