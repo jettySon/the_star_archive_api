@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "version": "synthetic-reviewed-1",
+  "review": {
+    "authorId": "fixture-author",
+    "reviewerId": "fixture-reviewer",
+    "editorialDecision": "APPROVED",
+    "reviewReference": "synthetic-editorial-record",
+    "rightsDecision": "VERIFIED",
+    "rightsReference": "synthetic-rights-record",
+    "caseEvaluation": "PASSED",
+    "evaluationReference": "synthetic-evaluation",
+    "discrepanciesReference": "synthetic-discrepancy-log"
+  },
+  "content": {
+    "sources": [
+      {
+        "id": "fixture",
+        "author": "Synthetic fixture",
+        "title": "Synthetic release test",
+        "edition": "Harness fixture 1",
+        "url": "https://example.invalid/synthetic-knowledge"
+      }
+    ],
+    "tarot": [
+      {
+        "cardId": "MA00",
+        "orientation": "UPRIGHT",
+        "summary": "Synthetic upright meaning.",
+        "tags": [
+          "fixture"
+        ],
+        "citations": [
+          {
+            "sourceId": "fixture",
+            "locator": "Fixture A"
+          }
+        ],
+        "situations": {
+          "ROMANCE": {
+            "policy": "GENERAL_FALLBACK",
+            "text": null
+          },
+          "RECONNECTION": {
+            "policy": "UNSUPPORTED",
+            "text": null
+          },
+          "CAREER": {
+            "policy": "SPECIFIC",
+            "text": "Synthetic context payload."
+          },
+          "MONEY": {
+            "policy": "GENERAL_FALLBACK",
+            "text": null
+          },
+          "RELATIONSHIPS": {
+            "policy": "GENERAL_FALLBACK",
+            "text": null
+          }
+        }
+      },
+      {
+        "cardId": "MA00",
+        "orientation": "REVERSED",
+        "summary": "Synthetic reversed meaning.",
+        "tags": [
+          "fixture"
+        ],
+        "citations": [
+          {
+            "sourceId": "fixture",
+            "locator": "Fixture A"
+          }
+        ],
+        "situations": {
+          "ROMANCE": {
+            "policy": "GENERAL_FALLBACK",
+            "text": null
+          },
+          "RECONNECTION": {
+            "policy": "UNSUPPORTED",
+            "text": null
+          },
+          "CAREER": {
+            "policy": "SPECIFIC",
+            "text": "Synthetic context payload."
+          },
+          "MONEY": {
+            "policy": "GENERAL_FALLBACK",
+            "text": null
+          },
+          "RELATIONSHIPS": {
+            "policy": "GENERAL_FALLBACK",
+            "text": null
+          }
+        }
+      }
+    ],
+    "astrology": [
+      {
+        "id": "fixture-rule",
+        "trigger": "ASPECT.TRINE",
+        "summary": "Synthetic rule payload.",
+        "tags": [
+          "fixture"
+        ],
+        "citations": [
+          {
+            "sourceId": "fixture",
+            "locator": "Fixture A"
+          }
+        ]
+      }
+    ]
+  }
+}

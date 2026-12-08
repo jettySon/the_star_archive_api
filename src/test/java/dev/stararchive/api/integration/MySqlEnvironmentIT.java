@@ -3,12 +3,20 @@ package dev.stararchive.api.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.sql.SQLException;
+import java.util.HexFormat;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -19,10 +27,16 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("mysql")
 @Testcontainers
 class MySqlEnvironmentIT {
+    private static final String FIXTURE_VERSION = "synthetic-reviewed-1";
+    private static final String KNOWLEDGE_PATH = "/api/v1/knowledge/release";
+
+    @TempDir
+    static Path releaseDirectory;
+
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>(DockerImageName.parse(
             System.getProperty("test.mysql.image", "mysql:8.4.13.1@sha256:dda33f32f0a2dce4cdbf3ffc3ea4db2a99d8f3fa4f22ad41986995f5b9fa46e5"))
@@ -40,6 +54,8 @@ class MySqlEnvironmentIT {
             return url + (url.contains("?") ? "&" : "?")
                     + "connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8";
         });
+        properties.add("stararchive.knowledge.active-version", () -> FIXTURE_VERSION);
+        properties.add("stararchive.knowledge.release-directory", () -> releaseDirectory.toString());
         properties.add("spring.datasource.username", MYSQL::getUsername);
         properties.add("spring.datasource.password", MYSQL::getPassword);
     }
@@ -49,6 +65,9 @@ class MySqlEnvironmentIT {
 
     @Autowired
     private Flyway flyway;
+
+    @Autowired
+    private TestRestTemplate http;
 
     @Test
     void migrationIsValidEmptyAndNonDestructive() {
@@ -83,5 +102,52 @@ class MySqlEnvironmentIT {
         } finally {
             jdbc.update("DELETE FROM knowledge_release WHERE id = ?", id);
         }
+    }
+
+    @Test
+    void servesOnlyTheSelectedReviewedReleaseWithMatchingBytes() throws Exception {
+        byte[] bytes;
+        try (var fixture = getClass().getResourceAsStream("/knowledge/synthetic-reviewed.json")) {
+            bytes = fixture.readAllBytes();
+        }
+        Path artifact = Files.write(releaseDirectory.resolve(FIXTURE_VERSION + ".json"), bytes);
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        String id = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO knowledge_release (id, version, title, state, content_sha256)
+                VALUES (?, ?, 'Synthetic knowledge fixture', 'DRAFT', ?)
+                """, id, FIXTURE_VERSION, checksum);
+        try {
+            assertThat(http.getForEntity(KNOWLEDGE_PATH, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            jdbc.update("UPDATE knowledge_release SET state = 'REVIEWED' WHERE id = ?", id);
+            assertThat(http.getForEntity(KNOWLEDGE_PATH, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+            jdbc.update("UPDATE knowledge_release SET state = 'PUBLISHED' WHERE id = ?", id);
+            var response = http.getForEntity(KNOWLEDGE_PATH, JsonNode.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+            assertThat(response.getBody().path("version").asText()).isEqualTo(FIXTURE_VERSION);
+            assertThat(response.getBody().path("contentSha256").asText()).isEqualTo(checksum);
+            assertThat(response.getBody().path("content").path("tarot")).hasSize(2);
+            assertThat(response.getBody().has("review")).isFalse();
+            assertThat(knowledgeStatus()).isEqualTo("PUBLISHED_AVAILABLE");
+
+            Files.writeString(artifact, "{}");
+            var unavailable = http.getForEntity(KNOWLEDGE_PATH, JsonNode.class);
+            assertThat(unavailable.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(unavailable.getBody().path("code").asText()).isEqualTo("KNOWLEDGE_UNAVAILABLE");
+            assertThat(knowledgeStatus()).isEqualTo("UNAVAILABLE");
+
+            jdbc.update("UPDATE knowledge_release SET state = 'RETIRED' WHERE id = ?", id);
+            assertThat(http.getForEntity(KNOWLEDGE_PATH, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(knowledgeStatus()).isEqualTo("NOT_LOADED");
+        } finally {
+            jdbc.update("DELETE FROM knowledge_release WHERE id = ?", id);
+            Files.deleteIfExists(artifact);
+        }
+    }
+
+    private String knowledgeStatus() {
+        return http.getForObject("/api/v1/system/status", JsonNode.class).path("capabilities").path("knowledge").asText();
     }
 }

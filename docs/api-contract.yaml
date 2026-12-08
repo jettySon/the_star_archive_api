@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: The Star Archive API
   version: 0.1.0-SNAPSHOT
-  description: Local sky positions, lunar phase, birth chart preview and natal transits.
+  description: Local astronomy, birth chart preview, transits and published symbolic knowledge.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -59,7 +59,7 @@ paths:
                         const: PILOT_AVAILABLE
                       knowledge:
                         type: string
-                        const: NOT_LOADED
+                        enum: [NOT_LOADED, PUBLISHED_AVAILABLE, UNAVAILABLE]
                       reading:
                         type: string
                         const: NOT_IMPLEMENTED
@@ -225,6 +225,47 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/TransitProblem'
+  /api/v1/knowledge/release:
+    get:
+      operationId: publishedKnowledgeRelease
+      summary: Read the active published symbolic knowledge release
+      description: Returns the configured MySQL release after its review metadata and artifact checksum are validated.
+      responses:
+        '200':
+          description: Published symbolic content with version and source references
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedKnowledgeRelease'
+        '404':
+          description: No active release in published state
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/KnowledgeProblem'
+                  - properties:
+                      code: {const: NO_PUBLISHED_KNOWLEDGE}
+                      status: {const: 404}
+        '503':
+          description: A selected published release cannot be verified or the registry cannot be read
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/KnowledgeProblem'
+                  - properties:
+                      code: {const: KNOWLEDGE_UNAVAILABLE}
+                      status: {const: 503}
 components:
   parameters:
     SkyTimestamp:
@@ -597,3 +638,116 @@ components:
             - TRANSIT_OUTSIDE_EPHEMERIS_COVERAGE
         validOffsets:
           $ref: '#/components/schemas/ChartPreviewProblem/properties/validOffsets'
+    KnowledgeProblem:
+      type: object
+      required: [type, title, status, detail, instance, code]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string}
+    PublishedKnowledgeRelease:
+      type: object
+      additionalProperties: false
+      required: [version, contentSha256, content]
+      properties:
+        version:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+        contentSha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Digest of the original approved release artifact.
+        content:
+          type: object
+          additionalProperties: false
+          required: [sources, tarot, astrology]
+          properties:
+            sources:
+              type: array
+              items:
+                $ref: '#/components/schemas/KnowledgeSource'
+            tarot:
+              type: array
+              items:
+                $ref: '#/components/schemas/TarotMeaning'
+            astrology:
+              type: array
+              items:
+                $ref: '#/components/schemas/SymbolicAstrologyRule'
+    KnowledgeSource:
+      type: object
+      additionalProperties: false
+      required: [id, author, title, edition, url]
+      properties:
+        id: {type: string}
+        author: {type: string}
+        title: {type: string}
+        edition: {type: string}
+        url: {type: string, format: uri}
+    KnowledgeCitations:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [sourceId, locator]
+        properties:
+          sourceId: {type: string}
+          locator: {type: string}
+    TarotMeaning:
+      type: object
+      additionalProperties: false
+      required: [cardId, orientation, summary, tags, citations, situations]
+      properties:
+        cardId:
+          type: string
+          pattern: '^(MA(?:0[0-9]|1[0-9]|2[01])|(?:WA|CU|SW|PE)(?:0[1-9]|10|PA|KN|QU|KI))$'
+        orientation: {type: string, enum: [UPRIGHT, REVERSED]}
+        summary: {type: string}
+        tags:
+          type: array
+          minItems: 1
+          items: {type: string}
+        citations:
+          $ref: '#/components/schemas/KnowledgeCitations'
+        situations:
+          type: object
+          minProperties: 5
+          required: [ROMANCE, RECONNECTION, CAREER, MONEY, RELATIONSHIPS]
+          propertyNames:
+            enum: [ROMANCE, RECONNECTION, CAREER, MONEY, RELATIONSHIPS]
+          additionalProperties:
+            $ref: '#/components/schemas/SituationMeaning'
+    SituationMeaning:
+      type: object
+      additionalProperties: false
+      required: [policy, text]
+      properties:
+        policy: {type: string, enum: [SPECIFIC, GENERAL_FALLBACK, UNSUPPORTED]}
+        text: {type: [string, 'null']}
+      if:
+        properties:
+          policy: {const: SPECIFIC}
+      then:
+        properties:
+          text: {type: string, minLength: 1}
+      else:
+        properties:
+          text: {type: 'null'}
+    SymbolicAstrologyRule:
+      type: object
+      additionalProperties: false
+      required: [id, trigger, summary, tags, citations]
+      properties:
+        id: {type: string}
+        trigger: {type: string}
+        summary: {type: string}
+        tags:
+          type: array
+          minItems: 1
+          items: {type: string}
+        citations:
+          $ref: '#/components/schemas/KnowledgeCitations'

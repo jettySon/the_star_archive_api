@@ -38,6 +38,14 @@ class SystemContractTest {
     }
 
     @Test
+    void standaloneReportsThatNoKnowledgeReleaseIsPublished() {
+        var response = http.getForEntity("/api/v1/knowledge/release", JsonNode.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(response.getBody().path("code").asText()).isEqualTo("NO_PUBLISHED_KNOWLEDGE");
+    }
+
+    @Test
     void unconfiguredOriginsAreNotGrantedBrowserAccess() {
         var headers = new org.springframework.http.HttpHeaders();
         headers.setOrigin("https://untrusted.example");
