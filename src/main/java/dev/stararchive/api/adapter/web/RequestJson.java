@@ -1,13 +1,16 @@
 package dev.stararchive.api.adapter.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.stararchive.api.application.calendar.CalendarDates;
 import dev.stararchive.api.application.chart.BirthInput;
 import dev.stararchive.api.application.chart.ChartPreviewService.TimePrecision;
+import dev.stararchive.api.domain.CelestialPosition.Body;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -16,8 +19,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 
 final class RequestJson {
+    private static final Set<String> CALENDAR_DATES = Set.of("startDate", "endDate", "timeZone");
     private static final Set<String> REGION_ZONES = Set.copyOf(ZoneId.getAvailableZoneIds());
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern TIME = Pattern.compile("\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?");
@@ -97,6 +102,34 @@ final class RequestJson {
         } catch (DateTimeException exception) {
             throw new RequestProblem(errorCode, detail);
         }
+    }
+
+    static CalendarDates calendarDates(MultiValueMap<String, String> query, Set<String> extraParameters) {
+        if (query.keySet().stream().anyMatch(key -> !CALENDAR_DATES.contains(key) && !extraParameters.contains(key))
+                || CALENDAR_DATES.stream().anyMatch(key -> query.containsKey(key) && query.get(key).size() != 1)) {
+            throw new RequestProblem("INVALID_REQUEST", "Use each supported date and time zone parameter at most once.");
+        }
+        var startDate = localDate(query.getFirst("startDate"), "INVALID_DATE");
+        var endDate = localDate(query.getFirst("endDate"), "INVALID_DATE");
+        var zone = regionZone(query.containsKey("timeZone") ? query.getFirst("timeZone") : "UTC");
+        return new CalendarDates(startDate, endDate, zone);
+    }
+
+    static Set<Body> skyBodies(List<String> requested, List<Body> supported) {
+        if (requested == null) {
+            return Set.copyOf(supported);
+        }
+        Set<Body> bodies = EnumSet.noneOf(Body.class);
+        for (String value : requested) {
+            var body = supported.stream().filter(candidate -> candidate.name().equals(value)).findFirst();
+            if (body.isEmpty()) {
+                throw new RequestProblem("UNSUPPORTED_BODY", "Use a supported body ID in each bodies parameter.");
+            }
+            if (!bodies.add(body.get())) {
+                throw new RequestProblem("DUPLICATE_BODY", "Each body ID may appear once.");
+            }
+        }
+        return bodies;
     }
 
     static ZoneId regionZone(String value) {

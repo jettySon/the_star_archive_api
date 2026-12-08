@@ -8,6 +8,7 @@
 | 좌표 계산·기준 자료 | `./scripts/harness.sh verify --offline` | 의존성 준비 후 원본 해시, 표본, 황경 허용 오차 검사. [검증 범위](decisions/0003-sky-api-pilot.md) |
 | 달 위상·트랜짓 | `./scripts/harness.sh verify --offline` | USNO·JPL 기준 자료, 각거리와 허용 오차 경계 검사 |
 | 달 위상 캘린더 | `./scripts/harness.sh verify --offline` 및 `smoke` | USNO 시각 24개 대조, 현지 날짜 경계, 빈 일정, 조회 제한과 패키지 HTTP 응답 |
+| 별자리 진입·역행 캘린더 | `./scripts/harness.sh verify --offline` 및 `smoke` | JPL 황경 표본으로 얻은 진입·정지점 5개, 0° 경계, 역행 중 이전 궁 진입, 조회 범위에 맞춘 역행 구간 |
 | 발행 지식 조회 | `./scripts/harness.sh verify-db --offline` | 임시 MySQL의 발행 전후·폐기·손상 파일 HTTP 계약. 테스트 자료는 합성 데이터다. |
 | 1장 타로 선택 | `./scripts/harness.sh verify-db --offline` | 메모리·MySQL 세션, 유효 기간, 재시도, 동시 확정, 고정 덱 검증 |
 | 자체 리딩 엔진 | `./scripts/harness.sh verify-db --offline` | 결정형 결과, 근거 연결, 동시 재시도, 만료, 발행 지식의 통합 조회 |

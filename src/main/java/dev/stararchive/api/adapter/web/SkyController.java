@@ -1,12 +1,12 @@
 package dev.stararchive.api.adapter.web;
 
+import dev.stararchive.api.adapter.web.RequestJson.RequestProblem;
 import dev.stararchive.api.application.port.EphemerisPort;
 import dev.stararchive.api.application.port.EphemerisPort.Coverage;
 import dev.stararchive.api.domain.CelestialPosition;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import dev.stararchive.api.domain.LunarPhase.Phase;
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.http.CacheControl;
@@ -15,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,22 +40,7 @@ public final class SkyController {
             return outsideCoverage(coverage);
         }
 
-        Set<Body> bodies = EnumSet.noneOf(Body.class);
-        if (!query.containsKey("bodies")) {
-            bodies.addAll(coverage.bodies());
-        } else {
-            for (String value : query.get("bodies")) {
-                Body body = coverage.bodies().stream()
-                        .filter(supported -> supported.name().equals(value))
-                        .findFirst().orElse(null);
-                if (body == null) {
-                    return badRequest("UNSUPPORTED_BODY", "Use a supported body ID in each bodies parameter.");
-                }
-                if (!bodies.add(body)) {
-                    return badRequest("DUPLICATE_BODY", "Each body ID may appear once.");
-                }
-            }
-        }
+        Set<Body> bodies = RequestJson.skyBodies(query.get("bodies"), coverage.bodies());
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -78,6 +64,11 @@ public final class SkyController {
                 .cacheControl(CacheControl.noStore())
                 .body(new MoonPhaseResponse(at, coverage, moon.phase(),
                         moon.phaseLongitudeDeg(), moon.illuminatedFraction()));
+    }
+
+    @ExceptionHandler(RequestProblem.class)
+    public ResponseEntity<ProblemDetail> invalidRequest(RequestProblem exception) {
+        return badRequest(exception.code, exception.getMessage());
     }
 
     private static Instant requestedInstant(MultiValueMap<String, String> query) {

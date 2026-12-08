@@ -3,6 +3,8 @@ package dev.stararchive.api.application.port;
 import dev.stararchive.api.domain.CelestialPosition;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import dev.stararchive.api.domain.LunarPhase;
+import dev.stararchive.api.domain.ZodiacMotion.Ingress;
+import dev.stararchive.api.domain.ZodiacMotion.RetrogradeWindow;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -17,6 +19,10 @@ public interface EphemerisPort {
 
     /** Major phase crossings, ordered by time within [fromInclusive, toExclusive). */
     List<LunarPhase.PrimaryEvent> lunarPhaseEvents(Instant fromInclusive, Instant toExclusive);
+
+    List<Ingress> zodiacIngresses(Instant fromInclusive, Instant toExclusive, Set<Body> bodies);
+
+    RetrogradeWindow mercuryRetrograde(Instant fromInclusive, Instant toExclusive);
 
     record Coverage(
             Instant fromInclusive,

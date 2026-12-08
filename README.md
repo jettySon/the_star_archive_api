@@ -37,6 +37,8 @@ JDK 21과 Bash가 필요합니다. 첫 빌드에서 Maven Wrapper가 Maven과 �
 | `POST /api/v1/charts/preview` | 현지 출생 시각 또는 날짜만으로 계산한 차트 미리보기 |
 | `GET /api/v1/sky/moon-phase?at=2024-04-08T18:21:00Z` | 달 위상과 조명 비율 |
 | `GET /api/v1/sky/moon-phases?startDate=2024-04-01&endDate=2024-04-30&timeZone=Asia/Seoul` | 지정한 현지 날짜 범위의 삭·상현·보름·하현 일정 |
+| `GET /api/v1/sky/zodiac-ingresses?startDate=2024-08-01&endDate=2024-08-31&bodies=MERCURY` | 태양·달·수성의 열대황도 12궁 진입과 방향 |
+| `GET /api/v1/sky/retrogrades?startDate=2024-04-01&endDate=2024-04-30` | 수성 역행 시작·종료와 조회 기간에 포함되는 역행 구간 |
 | `POST /api/v1/charts/transits` | 출생 차트와 조회 시점 사이의 주요 각도 |
 | `GET /api/v1/knowledge/release` | 활성화된 발행 지식과 출처 |
 | `POST /api/v1/draw-sessions` | 뒷면 카드 78장의 선택 세션 생성 |

@@ -147,28 +147,9 @@ paths:
         Start and end dates are both inclusive. A request covers at most 366 local dates.
         Events are ordered by UTC instant, with their local date in the requested time zone.
       parameters:
-        - name: startDate
-          in: query
-          required: true
-          schema:
-            type: string
-            format: date
-            example: '2024-04-01'
-        - name: endDate
-          in: query
-          required: true
-          schema:
-            type: string
-            format: date
-            example: '2024-04-30'
-        - name: timeZone
-          in: query
-          required: false
-          description: Supported IANA time zone identifier.
-          schema:
-            type: string
-            default: UTC
-            example: Asia/Seoul
+        - $ref: '#/components/parameters/CalendarStartDate'
+        - $ref: '#/components/parameters/CalendarEndDate'
+        - $ref: '#/components/parameters/CalendarTimeZone'
       responses:
         '200':
           description: Computed primary lunar phase times. The event list may be empty.
@@ -183,6 +164,89 @@ paths:
                 $ref: '#/components/schemas/MoonPhaseCalendar'
         '400':
           description: Invalid query, date range, time zone, or coverage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/MoonPhaseCalendarProblem'
+  /api/v1/sky/zodiac-ingresses:
+    get:
+      operationId: zodiacIngressCalendar
+      summary: List ecliptic longitude crossings into tropical zodiac signs
+      description: >
+        Geocentric true ecliptic-of-date longitude is divided into twelve 30-degree signs.
+        Returns forward and backward crossings sorted by UTC instant, then by body.
+        Both local dates are inclusive, up to 366 days.
+      parameters:
+        - $ref: '#/components/parameters/CalendarStartDate'
+        - $ref: '#/components/parameters/CalendarEndDate'
+        - $ref: '#/components/parameters/CalendarTimeZone'
+        - name: bodies
+          in: query
+          style: form
+          explode: true
+          description: Optional body IDs. Repeat the parameter once per body.
+          schema:
+            type: array
+            uniqueItems: true
+            minItems: 1
+            maxItems: 3
+            default: [SUN, MOON, MERCURY]
+            items:
+              $ref: '#/components/schemas/SkyBody'
+      responses:
+        '200':
+          description: Computed events within the requested window
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZodiacIngressCalendar'
+        '400':
+          description: Invalid date range, time zone, body selection, or coverage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ZodiacIngressCalendarProblem'
+  /api/v1/sky/retrogrades:
+    get:
+      operationId: mercuryRetrogradeCalendar
+      summary: List Mercury retrograde stations and periods within a local date range
+      description: >
+        Events mark changes in the direction of geocentric ecliptic longitude.
+        Retrograde windows are clipped to the requested UTC windows and can be present when no station occurs in the requested dates.
+        Both local dates are inclusive, up to 366 days.
+      parameters:
+        - $ref: '#/components/parameters/CalendarStartDate'
+        - $ref: '#/components/parameters/CalendarEndDate'
+        - $ref: '#/components/parameters/CalendarTimeZone'
+      responses:
+        '200':
+          description: Computed events within the requested window
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MercuryRetrogradeCalendar'
+        '400':
+          description: Invalid date range, time zone, body selection, or coverage
           headers:
             Cache-Control:
               schema:
@@ -475,6 +539,31 @@ components:
         format: date-time
         pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
       example: '2024-03-21T12:00:00Z'
+    CalendarStartDate:
+      name: startDate
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+        example: '2024-04-01'
+    CalendarEndDate:
+      name: endDate
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+        example: '2024-04-30'
+    CalendarTimeZone:
+      name: timeZone
+      in: query
+      required: false
+      description: Supported IANA time zone identifier.
+      schema:
+        type: string
+        default: UTC
+        example: Asia/Seoul
   responses:
     ReadingOk:
       description: A reading snapshot with symbolic evidence and computed facts
@@ -824,6 +913,111 @@ components:
         code:
           type: string
           enum: [INVALID_REQUEST, INVALID_DATE, INVALID_DATE_RANGE, INVALID_TIME_ZONE, NONEXISTENT_LOCAL_DATE, OUTSIDE_EPHEMERIS_COVERAGE]
+    ZodiacIngressCalendar:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate, timeZone, timeZoneRules, coverage, timeWindows, events]
+      properties:
+        startDate:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/startDate'
+        endDate:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/endDate'
+        timeZone:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/timeZone'
+        timeZoneRules:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/timeZoneRules'
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        timeWindows:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/timeWindows'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ZodiacIngressEvent'
+    ZodiacIngressEvent:
+      type: object
+      additionalProperties: false
+      required: [at, localDate, body, fromSign, toSign, direction]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: Estimated crossing time in UTC, reported to the second.
+        localDate:
+          $ref: '#/components/schemas/MoonPhaseCalendarEvent/properties/localDate'
+        body:
+          $ref: '#/components/schemas/SkyBody'
+        fromSign:
+          $ref: '#/components/schemas/ZodiacSign'
+        toSign:
+          $ref: '#/components/schemas/ZodiacSign'
+        direction:
+          type: string
+          enum: [DIRECT, RETROGRADE]
+    ZodiacSign:
+      type: string
+      enum: [ARIES, TAURUS, GEMINI, CANCER, LEO, VIRGO, LIBRA, SCORPIO, SAGITTARIUS, CAPRICORN, AQUARIUS, PISCES]
+    MercuryRetrogradeCalendar:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate, timeZone, timeZoneRules, coverage, timeWindows, body, events, retrogradeWindows]
+      properties:
+        startDate:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/startDate'
+        endDate:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/endDate'
+        timeZone:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/timeZone'
+        timeZoneRules:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/timeZoneRules'
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        timeWindows:
+          $ref: '#/components/schemas/MoonPhaseCalendar/properties/timeWindows'
+        body:
+          type: string
+          const: MERCURY
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/RetrogradeStationEvent'
+        retrogradeWindows:
+          type: array
+          description: Computed retrograde intervals intersected with the requested UTC windows. Starts are inclusive and ends are exclusive.
+          items:
+            $ref: '#/components/schemas/DateOnlyChartPreview/properties/timeWindows/items'
+    RetrogradeStationEvent:
+      type: object
+      additionalProperties: false
+      required: [at, localDate, type]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: Estimated station time in UTC, reported to the second.
+        localDate:
+          $ref: '#/components/schemas/MoonPhaseCalendarEvent/properties/localDate'
+        type:
+          type: string
+          enum: [RETROGRADE_START, RETROGRADE_END]
+    ZodiacIngressCalendarProblem:
+      type: object
+      required: [type, title, status, detail, instance, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          const: 400
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum: [INVALID_REQUEST, INVALID_DATE, INVALID_DATE_RANGE, INVALID_TIME_ZONE, NONEXISTENT_LOCAL_DATE, OUTSIDE_EPHEMERIS_COVERAGE, UNSUPPORTED_BODY, DUPLICATE_BODY]
     TransitRequest:
       type: object
       additionalProperties: false

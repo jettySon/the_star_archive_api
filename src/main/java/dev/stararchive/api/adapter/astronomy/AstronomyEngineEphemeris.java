@@ -7,12 +7,19 @@ import dev.stararchive.api.domain.CelestialPosition.Provenance;
 import dev.stararchive.api.domain.LunarPhase;
 import dev.stararchive.api.domain.LunarPhase.Phase;
 import dev.stararchive.api.domain.LunarPhase.PrimaryEvent;
+import dev.stararchive.api.domain.ZodiacMotion.Direction;
+import dev.stararchive.api.domain.ZodiacMotion.Ingress;
+import dev.stararchive.api.domain.ZodiacMotion.RetrogradeWindow;
+import dev.stararchive.api.domain.ZodiacMotion.Station;
 import io.github.cosinekitty.astronomy.Aberration;
 import io.github.cosinekitty.astronomy.Astronomy;
+import io.github.cosinekitty.astronomy.Ecliptic;
 import io.github.cosinekitty.astronomy.MoonQuarterInfo;
 import io.github.cosinekitty.astronomy.Time;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,15 +48,12 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
     @Override
     public List<CelestialPosition> positionsAt(Instant at, Set<Body> bodies) {
         Time time = calculationTime(at);
-        if (bodies.isEmpty() || !TARGETS.keySet().containsAll(bodies)) {
-            throw new IllegalArgumentException("At least one supported celestial body is required.");
-        }
+        requireBodies(bodies);
 
         return COVERAGE.bodies().stream()
                 .filter(bodies::contains)
                 .map(body -> {
-                    var vector = Astronomy.geoVector(TARGETS.get(body), time, Aberration.Corrected);
-                    var ecliptic = Astronomy.equatorialToEcliptic(vector);
+                    var ecliptic = ecliptic(body, time);
                     return new CelestialPosition(at, body, ecliptic.getElon(), ecliptic.getElat(), Provenance.COMPUTED);
                 })
                 .toList();
@@ -65,11 +69,7 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
 
     @Override
     public List<PrimaryEvent> lunarPhaseEvents(Instant fromInclusive, Instant toExclusive) {
-        if (!COVERAGE.includes(fromInclusive) || !fromInclusive.isBefore(toExclusive)
-                || toExclusive.isAfter(COVERAGE.toExclusive())) {
-            throw new IllegalArgumentException("The date window must be nonempty and within ephemeris coverage.");
-        }
-
+        requireWindow(fromInclusive, toExclusive);
         var events = new ArrayList<PrimaryEvent>();
         // The library searches strictly after its seed. Start a second early to include a crossing at the boundary.
         var seed = Time.fromMillisecondsSince1970(fromInclusive.minusSeconds(1).toEpochMilli());
@@ -88,6 +88,71 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
                 };
                 events.add(new PrimaryEvent(at, phase));
             }
+        }
+    }
+
+    @Override
+    public List<Ingress> zodiacIngresses(Instant fromInclusive, Instant toExclusive, Set<Body> bodies) {
+        requireWindow(fromInclusive, toExclusive);
+        requireBodies(bodies);
+        var events = new ArrayList<Ingress>();
+        long before = fromInclusive.minusSeconds(1).toEpochMilli();
+        long end = toExclusive.toEpochMilli();
+        for (var body : bodies) {
+            var search = longitudeSearch(body);
+            var stations = body == Body.MERCURY ? search.stations(before, end) : List.<LongitudeEventSearch.Turn>of();
+            for (var crossing : search.ingresses(before, end, stations)) {
+                Instant at = eventSecond(crossing.epochMillis());
+                if (inWindow(at, fromInclusive, toExclusive)) {
+                    events.add(new Ingress(at, body, crossing.from(), crossing.to(), crossing.direction()));
+                }
+            }
+        }
+        events.sort(Comparator.comparing(Ingress::at).thenComparing(Ingress::body));
+        return List.copyOf(events);
+    }
+
+    @Override
+    public RetrogradeWindow mercuryRetrograde(Instant fromInclusive, Instant toExclusive) {
+        requireWindow(fromInclusive, toExclusive);
+        var search = longitudeSearch(Body.MERCURY);
+        // Search before the interval to capture a station whose reported UTC second is the first second of the window.
+        long before = fromInclusive.minusSeconds(1).toEpochMilli();
+        var stations = search.stations(before, toExclusive.toEpochMilli()).stream()
+                .map(turn -> new Station(eventSecond(turn.epochMillis()), turn.type()))
+                .filter(station -> inWindow(station.at(), fromInclusive, toExclusive))
+                .toList();
+        Direction initial = search.directionAt(fromInclusive.toEpochMilli());
+        return new RetrogradeWindow(initial, stations);
+    }
+
+    private static LongitudeEventSearch longitudeSearch(Body body) {
+        return new LongitudeEventSearch(at -> ecliptic(body, Time.fromMillisecondsSince1970(at)).getElon());
+    }
+
+    private static Ecliptic ecliptic(Body body, Time time) {
+        var vector = Astronomy.geoVector(TARGETS.get(body), time, Aberration.Corrected);
+        return Astronomy.equatorialToEcliptic(vector);
+    }
+
+    private static Instant eventSecond(long epochMillis) {
+        return Instant.ofEpochMilli(epochMillis).truncatedTo(ChronoUnit.SECONDS);
+    }
+
+    private static boolean inWindow(Instant at, Instant fromInclusive, Instant toExclusive) {
+        return !at.isBefore(fromInclusive) && at.isBefore(toExclusive);
+    }
+
+    private static void requireBodies(Set<Body> bodies) {
+        if (bodies.isEmpty() || !TARGETS.keySet().containsAll(bodies)) {
+            throw new IllegalArgumentException("At least one supported celestial body is required.");
+        }
+    }
+
+    private static void requireWindow(Instant fromInclusive, Instant toExclusive) {
+        if (!COVERAGE.includes(fromInclusive) || !fromInclusive.isBefore(toExclusive)
+                || toExclusive.isAfter(COVERAGE.toExclusive())) {
+            throw new IllegalArgumentException("The date window must be nonempty and within ephemeris coverage.");
         }
     }
 

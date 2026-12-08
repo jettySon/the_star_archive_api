@@ -96,6 +96,11 @@ smoke() (
   curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky/moon-phases" \
     --data-urlencode "startDate=2024-04-08" --data-urlencode "endDate=2024-04-09" \
     --data-urlencode "timeZone=Asia/Seoul" > "$smoke_dir/moon-phases.json"
+  curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky/zodiac-ingresses" \
+    --data-urlencode "startDate=2024-03-20" --data-urlencode "endDate=2024-03-20" \
+    --data-urlencode "bodies=SUN" > "$smoke_dir/zodiac-ingresses.json"
+  curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky/retrogrades" \
+    --data-urlencode "startDate=2024-04-01" --data-urlencode "endDate=2024-04-25" > "$smoke_dir/retrogrades.json"
   curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/charts/transits" \
     -H 'Content-Type: application/json' \
     --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul","at":"2024-04-08T18:00:00Z"}' > "$smoke_dir/transits.json"
@@ -124,6 +129,8 @@ sky = json.loads((folder / 'sky.json').read_text())
 chart = json.loads((folder / 'chart.json').read_text())
 moon = json.loads((folder / 'moon.json').read_text())
 moon_calendar = json.loads((folder / 'moon-phases.json').read_text())
+zodiac = json.loads((folder / 'zodiac-ingresses.json').read_text())
+retrogrades = json.loads((folder / 'retrogrades.json').read_text())
 transits = json.loads((folder / 'transits.json').read_text())
 knowledge = json.loads((folder / 'knowledge.json').read_text())
 knowledge_status = (folder / 'knowledge-status.txt').read_text()
@@ -170,6 +177,18 @@ if (
     or events[0].get('localDate') != '2024-04-09'
 ):
     raise SystemExit('패키징한 API의 달 위상 캘린더 응답이 일치하지 않습니다.')
+if [(event.get('body'), event.get('fromSign'), event.get('toSign'), event.get('direction'))
+    for event in zodiac.get('events', [])] != [('SUN', 'PISCES', 'ARIES', 'DIRECT')]:
+    raise SystemExit('패키징한 API의 별자리 진입 응답이 일치하지 않습니다.')
+stations = retrogrades.get('events', [])
+if (
+    retrogrades.get('body') != 'MERCURY'
+    or [station.get('type') for station in stations] != ['RETROGRADE_START', 'RETROGRADE_END']
+    or retrogrades.get('retrogradeWindows') != [{
+        'fromInclusive': stations[0]['at'], 'toExclusive': stations[1]['at'],
+    }]
+):
+    raise SystemExit('패키징한 API의 역행 일정 응답이 일치하지 않습니다.')
 if (
     transits.get('birthAt') != chart['at']
     or transits.get('ruleSet') != 'MAJOR_LONGITUDE_ASPECTS_V1'
@@ -195,7 +214,8 @@ report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
     'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky, 'chart': chart,
-    'moonPhase': moon, 'moonCalendar': moon_calendar, 'transits': transits, 'knowledge': knowledge,
+    'moonPhase': moon, 'moonCalendar': moon_calendar, 'zodiacIngresses': zodiac, 'retrogrades': retrogrades,
+    'transits': transits, 'knowledge': knowledge,
     'tarotDraw': draw_selected,
     'reading': reading,
 }

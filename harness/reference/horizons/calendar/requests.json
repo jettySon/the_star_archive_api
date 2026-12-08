@@ -1,0 +1,66 @@
+{
+  "retrievedAtUtc": "2026-12-08T05:38:15Z",
+  "requests": [
+    {
+      "body": "SUN",
+      "event": "DIRECT_INGRESS",
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=10&OBJ_DATA=NO&EPHEM_TYPE=OBSERVER&CENTER=500%40399&TIME_TYPE=UT&START_TIME=%272024-03-20+02%3A55%27&STOP_TIME=%272024-03-20+03%3A17%27&STEP_SIZE=%272+m%27&CAL_TYPE=GREGORIAN&QUANTITIES=31&APPARENT=AIRLESS&CSV_FORMAT=YES&EXTRA_PREC=YES&TIME_DIGITS=SECONDS&CAL_FORMAT=CAL",
+      "rawFile": "sun-aries.json",
+      "sha256": "8043d703f7da9aa298483c461c2f99484068aeab219f92f4e65a83c768b87b2a",
+      "signature": {
+        "version": "1.2",
+        "source": "NASA/JPL Horizons API"
+      },
+      "boundaryDeg": 0,
+      "enters": "ARIES"
+    },
+    {
+      "body": "MOON",
+      "event": "DIRECT_INGRESS",
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=301&OBJ_DATA=NO&EPHEM_TYPE=OBSERVER&CENTER=500%40399&TIME_TYPE=UT&START_TIME=%272024-04-06+00%3A00%27&STOP_TIME=%272024-04-09+00%3A00%27&STEP_SIZE=%272+h%27&CAL_TYPE=GREGORIAN&QUANTITIES=31&APPARENT=AIRLESS&CSV_FORMAT=YES&EXTRA_PREC=YES&TIME_DIGITS=SECONDS&CAL_FORMAT=CAL",
+      "rawFile": "moon-aries.json",
+      "sha256": "b95de8222e4b09f53adbda8bd5bdedc118ad8974a8a1fe998b3fc4da1b4327a0",
+      "signature": {
+        "version": "1.2",
+        "source": "NASA/JPL Horizons API"
+      },
+      "boundaryDeg": 0,
+      "enters": "ARIES"
+    },
+    {
+      "body": "MERCURY",
+      "event": "RETROGRADE_INGRESS",
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=199&OBJ_DATA=NO&EPHEM_TYPE=OBSERVER&CENTER=500%40399&TIME_TYPE=UT&START_TIME=%272024-08-15+00%3A00%27&STOP_TIME=%272024-08-15+00%3A36%27&STEP_SIZE=%273+m%27&CAL_TYPE=GREGORIAN&QUANTITIES=31&APPARENT=AIRLESS&CSV_FORMAT=YES&EXTRA_PREC=YES&TIME_DIGITS=SECONDS&CAL_FORMAT=CAL",
+      "rawFile": "mercury-leo.json",
+      "sha256": "539f3018b616c0048ce9b4556fc4719c69c6b911e43dc1800f32b174a5cd6be1",
+      "signature": {
+        "version": "1.2",
+        "source": "NASA/JPL Horizons API"
+      },
+      "boundaryDeg": 150,
+      "enters": "LEO"
+    },
+    {
+      "body": "MERCURY",
+      "event": "RETROGRADE_START",
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=199&OBJ_DATA=NO&EPHEM_TYPE=OBSERVER&CENTER=500%40399&TIME_TYPE=UT&START_TIME=%272024-04-01+20%3A30%27&STOP_TIME=%272024-04-02+00%3A00%27&STEP_SIZE=%275+m%27&CAL_TYPE=GREGORIAN&QUANTITIES=31&APPARENT=AIRLESS&CSV_FORMAT=YES&EXTRA_PREC=YES&TIME_DIGITS=SECONDS&CAL_FORMAT=CAL",
+      "rawFile": "mercury-retrograde-start.json",
+      "sha256": "a50447c0e07911b006ea52c853dc5e118a84558faa42c840dfcbe2d25632b4e6",
+      "signature": {
+        "version": "1.2",
+        "source": "NASA/JPL Horizons API"
+      }
+    },
+    {
+      "body": "MERCURY",
+      "event": "RETROGRADE_END",
+      "url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=199&OBJ_DATA=NO&EPHEM_TYPE=OBSERVER&CENTER=500%40399&TIME_TYPE=UT&START_TIME=%272024-04-25+11%3A00%27&STOP_TIME=%272024-04-25+14%3A30%27&STEP_SIZE=%275+m%27&CAL_TYPE=GREGORIAN&QUANTITIES=31&APPARENT=AIRLESS&CSV_FORMAT=YES&EXTRA_PREC=YES&TIME_DIGITS=SECONDS&CAL_FORMAT=CAL",
+      "rawFile": "mercury-retrograde-end.json",
+      "sha256": "7d55cdbf5474328c019d3024378754f9624261e47c7530b676448c8eb87a2b94",
+      "signature": {
+        "source": "NASA/JPL Horizons API",
+        "version": "1.2"
+      }
+    }
+  ]
+}
