@@ -15,6 +15,9 @@ public interface EphemerisPort {
 
     LunarPhase lunarPhaseAt(Instant at);
 
+    /** Major phase crossings, ordered by time within [fromInclusive, toExclusive). */
+    List<LunarPhase.PrimaryEvent> lunarPhaseEvents(Instant fromInclusive, Instant toExclusive);
+
     record Coverage(
             Instant fromInclusive,
             Instant toExclusive,

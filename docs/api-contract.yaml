@@ -139,6 +139,59 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/SkyProblem'
+  /api/v1/sky/moon-phases:
+    get:
+      operationId: lunarPhaseCalendar
+      summary: List the four primary lunar phase crossings within a local date range
+      description: >
+        Start and end dates are both inclusive. A request covers at most 366 local dates.
+        Events are ordered by UTC instant, with their local date in the requested time zone.
+      parameters:
+        - name: startDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: '2024-04-01'
+        - name: endDate
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: '2024-04-30'
+        - name: timeZone
+          in: query
+          required: false
+          description: Supported IANA time zone identifier.
+          schema:
+            type: string
+            default: UTC
+            example: Asia/Seoul
+      responses:
+        '200':
+          description: Computed primary lunar phase times. The event list may be empty.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoonPhaseCalendar'
+        '400':
+          description: Invalid query, date range, time zone, or coverage
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/MoonPhaseCalendarProblem'
   /api/v1/charts/preview:
     post:
       operationId: previewBirthChart
@@ -709,6 +762,68 @@ components:
           type: number
           minimum: 0
           maximum: 1
+    MoonPhaseCalendar:
+      type: object
+      additionalProperties: false
+      required: [startDate, endDate, timeZone, timeZoneRules, coverage, timeWindows, events]
+      properties:
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        timeZone:
+          type: string
+        timeZoneRules:
+          type: string
+          description: IANA time zone rules version used for calendar dates.
+        coverage:
+          $ref: '#/components/schemas/EphemerisCoverage'
+        timeWindows:
+          type: array
+          minItems: 1
+          description: UTC windows with an inclusive start and exclusive end belonging to the requested local dates.
+          items:
+            $ref: '#/components/schemas/DateOnlyChartPreview/properties/timeWindows/items'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/MoonPhaseCalendarEvent'
+    MoonPhaseCalendarEvent:
+      type: object
+      additionalProperties: false
+      required: [at, localDate, phase]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: UTC estimate at whole-second resolution for the geocentric longitude crossing.
+        localDate:
+          type: string
+          format: date
+          description: Local calendar date in the requested time zone.
+        phase:
+          type: string
+          enum: [NEW_MOON, FIRST_QUARTER, FULL_MOON, LAST_QUARTER]
+    MoonPhaseCalendarProblem:
+      type: object
+      required: [type, title, status, detail, instance, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          const: 400
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum: [INVALID_REQUEST, INVALID_DATE, INVALID_DATE_RANGE, INVALID_TIME_ZONE, NONEXISTENT_LOCAL_DATE, OUTSIDE_EPHEMERIS_COVERAGE]
     TransitRequest:
       type: object
       additionalProperties: false

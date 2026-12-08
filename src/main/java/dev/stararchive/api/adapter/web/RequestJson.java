@@ -39,22 +39,8 @@ final class RequestJson {
 
     static BirthInput birthInput(JsonNode body, Set<String> allowedFields) {
         requireFields(body, allowedFields);
-        JsonNode dateField = body.path("birthDate");
-        if (!dateField.isTextual() || !DATE.matcher(dateField.textValue()).matches()) {
-            throw invalidDate();
-        }
-        LocalDate birthDate;
-        try {
-            birthDate = LocalDate.parse(dateField.textValue());
-        } catch (DateTimeException exception) {
-            throw invalidDate();
-        }
-
-        JsonNode zoneField = body.path("timeZone");
-        if (!zoneField.isTextual() || !REGION_ZONES.contains(zoneField.textValue())) {
-            throw new RequestProblem("INVALID_TIME_ZONE", "Use a supported IANA time zone identifier.");
-        }
-        ZoneId zone = ZoneId.of(zoneField.textValue());
+        LocalDate birthDate = localDate(body.path("birthDate").textValue(), "INVALID_BIRTH_DATE");
+        ZoneId zone = regionZone(body.path("timeZone").textValue());
 
         JsonNode timeField = body.path("birthTime");
         JsonNode offsetField = body.path("utcOffset");
@@ -101,8 +87,23 @@ final class RequestJson {
         return field.isMissingNode() || field.isNull();
     }
 
-    private static RequestProblem invalidDate() {
-        return new RequestProblem("INVALID_BIRTH_DATE", "Use a valid date in YYYY-MM-DD format.");
+    static LocalDate localDate(String value, String errorCode) {
+        String detail = "Use a valid date in YYYY-MM-DD format.";
+        if (value == null || !DATE.matcher(value).matches()) {
+            throw new RequestProblem(errorCode, detail);
+        }
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeException exception) {
+            throw new RequestProblem(errorCode, detail);
+        }
+    }
+
+    static ZoneId regionZone(String value) {
+        if (value == null || !REGION_ZONES.contains(value)) {
+            throw new RequestProblem("INVALID_TIME_ZONE", "Use a supported IANA time zone identifier.");
+        }
+        return ZoneId.of(value);
     }
 
     private static RequestProblem invalidTime() {

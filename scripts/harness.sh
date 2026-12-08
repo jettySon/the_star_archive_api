@@ -93,6 +93,9 @@ smoke() (
     --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul"}' > "$smoke_dir/chart.json"
   curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky/moon-phase" \
     --data-urlencode "at=2024-04-08T18:21:00Z" > "$smoke_dir/moon.json"
+  curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky/moon-phases" \
+    --data-urlencode "startDate=2024-04-08" --data-urlencode "endDate=2024-04-09" \
+    --data-urlencode "timeZone=Asia/Seoul" > "$smoke_dir/moon-phases.json"
   curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/charts/transits" \
     -H 'Content-Type: application/json' \
     --data '{"birthDate":"2024-03-21","birthTime":"21:00","timeZone":"Asia/Seoul","at":"2024-04-08T18:00:00Z"}' > "$smoke_dir/transits.json"
@@ -120,6 +123,7 @@ status = json.loads((folder / 'status.json').read_text())
 sky = json.loads((folder / 'sky.json').read_text())
 chart = json.loads((folder / 'chart.json').read_text())
 moon = json.loads((folder / 'moon.json').read_text())
+moon_calendar = json.loads((folder / 'moon-phases.json').read_text())
 transits = json.loads((folder / 'transits.json').read_text())
 knowledge = json.loads((folder / 'knowledge.json').read_text())
 knowledge_status = (folder / 'knowledge-status.txt').read_text()
@@ -155,6 +159,17 @@ if (
     raise SystemExit('패키징한 API의 출생 차트 응답이 일치하지 않습니다.')
 if moon.get('phase') != 'NEW_MOON' or not 0 <= moon.get('illuminatedFraction', -1) < 0.001:
     raise SystemExit('패키징한 API의 달 위상 응답이 일치하지 않습니다.')
+events = moon_calendar.get('events', [])
+if (
+    moon_calendar.get('timeZone') != 'Asia/Seoul'
+    or moon_calendar.get('timeWindows') != [{
+        'fromInclusive': '2024-04-07T15:00:00Z', 'toExclusive': '2024-04-09T15:00:00Z',
+    }]
+    or len(events) != 1
+    or events[0].get('phase') != 'NEW_MOON'
+    or events[0].get('localDate') != '2024-04-09'
+):
+    raise SystemExit('패키징한 API의 달 위상 캘린더 응답이 일치하지 않습니다.')
 if (
     transits.get('birthAt') != chart['at']
     or transits.get('ruleSet') != 'MAJOR_LONGITUDE_ASPECTS_V1'
@@ -180,7 +195,8 @@ report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
     'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky, 'chart': chart,
-    'moonPhase': moon, 'transits': transits, 'knowledge': knowledge, 'tarotDraw': draw_selected,
+    'moonPhase': moon, 'moonCalendar': moon_calendar, 'transits': transits, 'knowledge': knowledge,
+    'tarotDraw': draw_selected,
     'reading': reading,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

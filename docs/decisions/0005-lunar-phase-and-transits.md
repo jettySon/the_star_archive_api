@@ -11,6 +11,14 @@ Astronomy Engine의 달 위상과 조명 모델을 사용한다. 위상 각도�
 - 1900년·2024년·2050년의 USNO 주요 위상 시각 24개에 계산기를 적용했다. 위상 각도 허용 오차는 0.05°이며, 관측된 최대 위상 각도 차이는 **0.010958°**였다. USNO의 분 단위 UT 시각을 기존 API의 UTC 근사 입력으로 비교했다.
 - JPL Horizons 지구 중심 달 조명 비율 18개와 대조했다. 허용 오차는 **0.1%p**, 측정 최대 오차는 **0.005608%p**였다. [JPL 관측 표 10번](https://ssd.jpl.nasa.gov/horizons/manual.html) · [요청과 원본](../../harness/reference/lunar/)
 
+## 달 위상 캘린더
+
+`GET /api/v1/sky/moon-phases`에 `startDate`와 `endDate`를 `YYYY-MM-DD`로 전달한다. `timeZone`은 IANA 지역 시간대이며 기본값은 UTC다. 두 날짜를 포함해 최대 366일을 조회할 수 있다. 날짜 범위에 해당하는 UTC 구간을 먼저 구하고, 계산 범위에 전부 들어올 때 위상 시각을 조회한다. 서머타임과 자정 전후 시계 변경은 출생 차트와 같은 시간대 구간 계산을 사용한다.
+
+Astronomy Engine의 주요 위상 탐색으로 0°, 90°, 180°, 270°의 도달 시각을 계산한다. 각 항목은 UTC 시각 `at`, 해당 시간대의 달력 날짜 `localDate`, 위상 `phase`를 담는다. 응답은 시각순이고, 같은 이벤트가 겹치는 기간에 들어와도 같은 초를 반환하도록 경계의 위상 각도를 확인한다. 해당 위상이 없는 날짜의 일정 배열은 비어 있다. [Astronomy Engine 주요 위상 탐색](https://github.com/cosinekitty/astronomy/blob/v2.1.19/source/kotlin/README.md#functions) · [HTTP 계약](../api-contract.yaml)
+
+1900년·2024년·2050년의 보관된 USNO 분 단위 기준 시각 24개와 대조했다. 오프라인 검증의 허용 차이는 90초이며, 관찰된 최대 차이는 67초였다. [USNO 주요 달 위상 시각](https://aa.usno.navy.mil/data/MoonPhases) · [보관된 기준 자료](../../harness/reference/lunar/)
+
 ## 기본 트랜짓
 
 두 시각의 지구 중심 황경을 각각 계산하고, 조회 시점의 태양·달·수성 각 하나와 출생 시점의 세 천체를 최대 9쌍으로 비교한다. 쌍의 최단 원형 각거리와 아래 기준 각도의 차이가 3° 이하면 응답에 포함한다. 3°는 시범 규칙의 선택값이다. 응답에 두 황경, 최단 각거리, 기준 각도, 오브, 규칙 버전을 담고 오브가 작은 순으로 반환한다.

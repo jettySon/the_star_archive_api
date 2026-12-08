@@ -1,5 +1,6 @@
 package dev.stararchive.api;
 
+import dev.stararchive.api.application.calendar.LunarCalendarService;
 import dev.stararchive.api.application.chart.ChartPreviewService;
 import dev.stararchive.api.application.chart.TransitService;
 import dev.stararchive.api.application.port.EphemerisPort;
@@ -16,6 +17,11 @@ public class ApiApplication {
     @Bean
     ChartPreviewService chartPreviewService(EphemerisPort ephemeris) {
         return new ChartPreviewService(ephemeris);
+    }
+
+    @Bean
+    LunarCalendarService lunarCalendarService(EphemerisPort ephemeris) {
+        return new LunarCalendarService(ephemeris);
     }
 
     @Bean

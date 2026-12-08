@@ -2,6 +2,7 @@ package dev.stararchive.api.application.chart;
 
 import dev.stararchive.api.application.port.EphemerisPort;
 import dev.stararchive.api.application.port.EphemerisPort.Coverage;
+import dev.stararchive.api.application.time.LocalDateWindows;
 import dev.stararchive.api.domain.CelestialPosition;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import java.time.Instant;
@@ -10,7 +11,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -80,7 +80,9 @@ public final class ChartPreviewService {
     }
 
     private static List<TimeWindow> checkedWindows(LocalDate date, ZoneId zone, Coverage coverage) {
-        var windows = localDateWindows(date, zone.getRules());
+        var windows = LocalDateWindows.between(date, date.plusDays(1), zone.getRules()).stream()
+                .map(window -> new TimeWindow(window.fromInclusive(), window.toExclusive()))
+                .toList();
         if (windows.isEmpty()) {
             throw new Rejection("NONEXISTENT_LOCAL_DATE", "The local date was skipped in this time zone.");
         }
@@ -91,36 +93,6 @@ public final class ChartPreviewService {
         }
 
         return windows;
-    }
-
-    private static List<TimeWindow> localDateWindows(LocalDate date, ZoneRules rules) {
-        LocalDateTime startOfDate = date.atStartOfDay();
-        LocalDateTime endOfDate = date.plusDays(1).atStartOfDay();
-        Instant scanStart = startOfDate.toInstant(ZoneOffset.MAX);
-        Instant scanEnd = endOfDate.toInstant(ZoneOffset.MIN);
-        var windows = new ArrayList<TimeWindow>();
-
-        // Intersect each fixed-offset segment with the requested local date. A rollback
-        // across midnight can put part of a different local date between two matches.
-        for (Instant segmentStart = scanStart; segmentStart.isBefore(scanEnd); ) {
-            var transition = rules.nextTransition(segmentStart);
-            Instant segmentEnd = transition == null || transition.getInstant().isAfter(scanEnd)
-                    ? scanEnd : transition.getInstant();
-            ZoneOffset offset = rules.getOffset(segmentStart);
-            Instant start = startOfDate.toInstant(offset);
-            Instant end = endOfDate.toInstant(offset);
-            Instant intersectionStart = start.isBefore(segmentStart) ? segmentStart : start;
-            Instant intersectionEnd = end.isAfter(segmentEnd) ? segmentEnd : end;
-
-            if (intersectionStart.isBefore(intersectionEnd)) {
-                if (!windows.isEmpty() && windows.getLast().toExclusive().equals(intersectionStart)) {
-                    intersectionStart = windows.removeLast().fromInclusive();
-                }
-                windows.add(new TimeWindow(intersectionStart, intersectionEnd));
-            }
-            segmentStart = segmentEnd;
-        }
-        return List.copyOf(windows);
     }
 
     private static SampledRange sampledRange(Body body, List<CelestialPosition> samples) {

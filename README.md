@@ -12,7 +12,7 @@ The Star Archive는 출생 시점의 천체 정보와 사용자가 뽑은 타로
 | 천체와 지식 계약 | 천체의 시각·좌표·출처를 표현하는 값 객체와 천체 위치·발행 지식을 조회하기 위한 포트 정의를 마련했습니다. |
 | 천체 조회 | 날짜 기준 황도 좌표와 계산 버전·지원 범위를 반환합니다. 지원 범위 내 JPL Horizons 표본 84개에서 황경 오차 1각분 이내를 확인했습니다. [좌표 기준과 검증 결과](docs/decisions/0003-sky-api-pilot.md) |
 | 출생 차트 미리보기 | IANA 지역 시간대의 역사적 오프셋과 서머타임을 반영합니다. 시각 미상은 현지 날짜의 UTC 구간과 좌표 표본 범위로 표현합니다. [시각 처리 기준](docs/decisions/0004-chart-preview.md) |
-| 달 위상·트랜짓 | 달의 황경 위상과 조명 비율을 계산합니다. 출생 천체와 조회 시점 천체 간 주요 각도는 실제 각거리와 허용 오차를 함께 반환합니다. [계산 기준과 검증](docs/decisions/0005-lunar-phase-and-transits.md) |
+| 달 위상·트랜짓 | 달의 황경 위상과 조명 비율, 날짜 범위의 주요 위상 일정을 계산합니다. 출생 천체와 조회 시점 천체 간 주요 각도는 실제 각거리와 허용 오차를 함께 반환합니다. [계산 기준과 검증](docs/decisions/0005-lunar-phase-and-transits.md) |
 | 지식 릴리스 | MySQL에 발행된 지정 버전의 파일을 검증해 출처·판본·상황 정책과 함께 조회합니다. [릴리스 읽기 계약](docs/decisions/0006-knowledge-release-read.md) |
 | 1장 타로 선택 | 뒷면 위치를 한 장 고르면 버전이 고정된 덱에서 카드 ID와 방향을 반환합니다. 다시 조회하거나 같은 위치를 요청하면 결과가 유지됩니다. [선택과 만료 정책](docs/decisions/0007-one-card-draw.md) |
 | 자체 리딩 엔진 | 확정 카드, 승인된 지식, 달 위상과 트랜짓을 연결해 근거별 문장과 성찰 질문을 생성합니다. [엔진 규칙과 예시](docs/decisions/0008-reading-engine.md) |
@@ -36,6 +36,7 @@ JDK 21과 Bash가 필요합니다. 첫 빌드에서 Maven Wrapper가 Maven과 �
 | `GET /api/v1/sky?at=2024-03-21T12:00:00Z` | 태양·달·수성의 지구 중심 황경·황위 |
 | `POST /api/v1/charts/preview` | 현지 출생 시각 또는 날짜만으로 계산한 차트 미리보기 |
 | `GET /api/v1/sky/moon-phase?at=2024-04-08T18:21:00Z` | 달 위상과 조명 비율 |
+| `GET /api/v1/sky/moon-phases?startDate=2024-04-01&endDate=2024-04-30&timeZone=Asia/Seoul` | 지정한 현지 날짜 범위의 삭·상현·보름·하현 일정 |
 | `POST /api/v1/charts/transits` | 출생 차트와 조회 시점 사이의 주요 각도 |
 | `GET /api/v1/knowledge/release` | 활성화된 발행 지식과 출처 |
 | `POST /api/v1/draw-sessions` | 뒷면 카드 78장의 선택 세션 생성 |

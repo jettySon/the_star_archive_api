@@ -5,10 +5,14 @@ import dev.stararchive.api.domain.CelestialPosition;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import dev.stararchive.api.domain.CelestialPosition.Provenance;
 import dev.stararchive.api.domain.LunarPhase;
+import dev.stararchive.api.domain.LunarPhase.Phase;
+import dev.stararchive.api.domain.LunarPhase.PrimaryEvent;
 import io.github.cosinekitty.astronomy.Aberration;
 import io.github.cosinekitty.astronomy.Astronomy;
+import io.github.cosinekitty.astronomy.MoonQuarterInfo;
 import io.github.cosinekitty.astronomy.Time;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +61,53 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
         double longitude = Astronomy.moonPhase(time);
         double illuminated = Astronomy.illumination(io.github.cosinekitty.astronomy.Body.Moon, time).getPhaseFraction();
         return new LunarPhase(at, longitude, illuminated);
+    }
+
+    @Override
+    public List<PrimaryEvent> lunarPhaseEvents(Instant fromInclusive, Instant toExclusive) {
+        if (!COVERAGE.includes(fromInclusive) || !fromInclusive.isBefore(toExclusive)
+                || toExclusive.isAfter(COVERAGE.toExclusive())) {
+            throw new IllegalArgumentException("The date window must be nonempty and within ephemeris coverage.");
+        }
+
+        var events = new ArrayList<PrimaryEvent>();
+        // The library searches strictly after its seed. Start a second early to include a crossing at the boundary.
+        var seed = Time.fromMillisecondsSince1970(fromInclusive.minusSeconds(1).toEpochMilli());
+        for (var quarter = Astronomy.searchMoonQuarter(seed); ; quarter = Astronomy.nextMoonQuarter(quarter)) {
+            Instant at = quarterSecond(quarter);
+            if (!at.isBefore(toExclusive)) {
+                return List.copyOf(events);
+            }
+            if (!at.isBefore(fromInclusive)) {
+                var phase = switch (quarter.getQuarter()) {
+                    case 0 -> Phase.NEW_MOON;
+                    case 1 -> Phase.FIRST_QUARTER;
+                    case 2 -> Phase.FULL_MOON;
+                    case 3 -> Phase.LAST_QUARTER;
+                    default -> throw new IllegalStateException("Unknown lunar quarter index.");
+                };
+                events.add(new PrimaryEvent(at, phase));
+            }
+        }
+    }
+
+    private static Instant quarterSecond(MoonQuarterInfo quarter) {
+        // The search tolerates 0.1 s. Check the surrounding whole seconds so overlapping
+        // queries report the same UTC second and rounding cannot move a crossing across midnight.
+        long second = Math.floorDiv(quarter.getTime().toMillisecondsSince1970(), 1_000L);
+        double target = 90.0 * quarter.getQuarter();
+        if (phaseOffset(second, target) > 0) {
+            return Instant.ofEpochSecond(second - 1);
+        }
+        if (phaseOffset(second + 1, target) <= 0) {
+            return Instant.ofEpochSecond(second + 1);
+        }
+        return Instant.ofEpochSecond(second);
+    }
+
+    private static double phaseOffset(long epochSecond, double target) {
+        var time = Time.fromMillisecondsSince1970(epochSecond * 1_000);
+        return Math.IEEEremainder(Astronomy.moonPhase(time) - target, 360.0);
     }
 
     private static Time calculationTime(Instant at) {

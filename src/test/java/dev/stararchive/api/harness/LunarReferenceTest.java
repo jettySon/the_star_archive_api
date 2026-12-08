@@ -8,6 +8,7 @@ import dev.stararchive.api.adapter.astronomy.AstronomyEngineEphemeris;
 import dev.stararchive.api.domain.LunarPhase.Phase;
 import java.io.IOException;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 class LunarReferenceTest {
     private static final double MAX_PHASE_ERROR_DEG = 0.05;
+    private static final Duration MAX_EVENT_TIME_ERROR = Duration.ofSeconds(90);
     private static final double MAX_ILLUMINATION_ERROR_PERCENTAGE_POINTS = 0.1;
     private static final DateTimeFormatter HORIZONS_DATE =
             DateTimeFormatter.ofPattern("uuuu-MMM-dd HH:mm:ss.SSS", Locale.ENGLISH);
@@ -68,23 +70,52 @@ class LunarReferenceTest {
         assertThat(phases).hasSize(8);
         var instants = new HashSet<Instant>();
         var phaseKinds = new HashSet<Phase>();
-        double maxError = 0;
-        for (var event : phases) {
-            var date = LocalDate.of(event.required("year").asInt(), event.required("month").asInt(),
-                    event.required("day").asInt());
-            var at = date.atTime(LocalTime.parse(event.required("time").asText())).toInstant(ZoneOffset.UTC);
+        var start = referenceDate(phases.get(0)).atStartOfDay().toInstant(ZoneOffset.UTC);
+        var end = referenceDate(phases.get(phases.size() - 1)).plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+        var scheduled = ephemeris.lunarPhaseEvents(start, end);
+        assertThat(scheduled).hasSize(phases.size());
+
+        double maxAngleError = 0;
+        Duration maxTimeError = Duration.ZERO;
+        for (int index = 0; index < phases.size(); index++) {
+            var reference = phases.get(index);
+            var at = referenceDate(reference).atTime(LocalTime.parse(reference.required("time").asText()))
+                    .toInstant(ZoneOffset.UTC);
             assertThat(instants.add(at)).isTrue();
-            var expected = PRIMARY_PHASES.get(event.required("phase").asText());
+            var expected = PRIMARY_PHASES.get(reference.required("phase").asText());
             assertThat(expected).isNotNull();
             phaseKinds.add(expected.phase());
             var computed = ephemeris.lunarPhaseAt(at);
-            double error = Math.abs(Math.IEEEremainder(computed.phaseLongitudeDeg() - expected.angle(), 360));
-            assertThat(error).as("%s at %s, phase error in degrees", filename, at).isLessThanOrEqualTo(MAX_PHASE_ERROR_DEG);
+            double angleError = Math.abs(Math.IEEEremainder(computed.phaseLongitudeDeg() - expected.angle(), 360));
+            assertThat(angleError).as("%s at %s, phase error in degrees", filename, at)
+                    .isLessThanOrEqualTo(MAX_PHASE_ERROR_DEG);
             assertThat(computed.phase()).isEqualTo(expected.phase());
-            maxError = Math.max(maxError, error);
+            maxAngleError = Math.max(maxAngleError, angleError);
+
+            var scheduledEvent = scheduled.get(index);
+            assertThat(scheduledEvent.phase()).isEqualTo(expected.phase());
+            Duration timeError = Duration.between(at, scheduledEvent.at()).abs();
+            assertThat(timeError).as("%s event time at %s", filename, at).isLessThanOrEqualTo(MAX_EVENT_TIME_ERROR);
+            if (timeError.compareTo(maxTimeError) > 0) {
+                maxTimeError = timeError;
+            }
         }
         assertThat(phaseKinds).hasSize(4);
-        System.out.printf(Locale.ROOT, "Lunar USNO %s: maximum longitude phase error %.6f deg%n", filename, maxError);
+        System.out.printf(Locale.ROOT, "Lunar USNO %s: maximum longitude phase error %.6f deg, event time error %d sec%n",
+                filename, maxAngleError, maxTimeError.toSeconds());
+    }
+
+    @Test
+    void includesAnEventAtTheStartAndExcludesItAtTheEnd() {
+        var start = Instant.parse("2024-04-08T00:00:00Z");
+        var end = Instant.parse("2024-04-09T00:00:00Z");
+        var event = ephemeris.lunarPhaseEvents(start, end).getFirst();
+        assertThat(ephemeris.lunarPhaseEvents(start, event.at())).isEmpty();
+        assertThat(ephemeris.lunarPhaseEvents(event.at(), event.at().plusSeconds(1))).containsExactly(event);
+    }
+
+    private static LocalDate referenceDate(JsonNode event) {
+        return LocalDate.of(event.required("year").asInt(), event.required("month").asInt(), event.required("day").asInt());
     }
 
     private void compareIllumination(String text) {
