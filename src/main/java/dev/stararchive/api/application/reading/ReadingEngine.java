@@ -27,7 +27,7 @@ import java.util.Set;
 
 final class ReadingEngine {
     private static final String PURPOSE = "REFLECTION";
-    private static final String INFERENCE_VERSION = "one-card-transit-v1";
+    private static final String INFERENCE_VERSION = "one-card-transit-v2";
     private static final String TEMPLATE_VERSION = "ko-reflection-v2";
     private static final String MOON_FACT_ID = "FACT:MOON";
     private static final int MAX_ASTROLOGY_EVIDENCE = 3;

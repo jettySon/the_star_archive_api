@@ -74,6 +74,7 @@ class ReadingContractTest {
         assertThat(first.path("versions").path("deck").asText()).isEqualTo("star-archive-1");
         assertThat(first.path("versions").path("transitRuleSet").asText()).isEqualTo("MAJOR_LONGITUDE_ASPECTS_V1");
         assertThat(first.path("versions").path("timeZoneRules").asText()).isNotBlank();
+        assertThat(first.path("versions").path("inference").asText()).isEqualTo("one-card-transit-v2");
         assertThat(first.path("versions").path("templates").asText()).isEqualTo("ko-reflection-v2");
         assertThat(first.path("sharedThemes").toString()).isEqualTo("[\"협력\"]");
 
