@@ -2,7 +2,7 @@
 
 The Star Archive는 출생 시점의 천체 정보와 사용자가 뽑은 타로 카드를 바탕으로 해석의 근거와 자기 성찰 질문을 제시하는 프로젝트입니다. 이 저장소는 Java 백엔드를 다룹니다. 천체 위치는 별도의 계산 모듈에서 얻고, 카드와 점성술 해설은 출처와 버전이 있는 규칙으로 적용하도록 설계했습니다. 리딩은 외부 생성형 AI API 없이 동작하는 것을 목표로 합니다.
 
-**현재 단계는 백엔드 기반 구축입니다.** 실행 상태 API, 도메인 경계, 지식 릴리스 등록부, 자동 검증 환경을 구현했습니다. 천체 위치 계산 후보의 기준 비교를 완료했습니다. 천체 조회 API와 리딩은 후속 개발 범위입니다.
+**현재 단계는 천체 조회 API 시범 운영입니다.** 1900~2050년의 태양·달·수성 황경과 황위를 지구 중심에서 로컬로 계산합니다. 출생 차트와 리딩은 후속 개발 범위입니다.
 
 ## 설계와 구현
 
@@ -10,11 +10,11 @@ The Star Archive는 출생 시점의 천체 정보와 사용자가 뽑은 타로
 | --- | --- |
 | 도메인 경계 | 순수 Java 도메인과 입출력 인터페이스인 포트를 HTTP·DB 어댑터에서 분리했습니다. ArchUnit으로 의존성 방향을 검사합니다. |
 | 천체와 지식 계약 | 천체의 시각·좌표·출처를 표현하는 값 객체와 천체 위치·발행 지식을 조회하기 위한 포트 정의를 마련했습니다. |
-| 천체 계산 검증 | Java 21에서 Astronomy Engine JVM으로 계산한 세 천체의 황경을 NASA/JPL Horizons 기준 36개와 비교했습니다. [비교 조건과 결과](docs/decisions/0002-ephemeris-validation.md) |
+| 천체 조회 | 날짜 기준 황도 좌표와 계산 버전·지원 범위를 반환합니다. 지원 범위 내 JPL Horizons 표본 84개에서 황경 오차 1각분 이내를 확인했습니다. [좌표 기준과 검증 결과](docs/decisions/0003-sky-api-pilot.md) |
 | 데이터베이스 | MySQL과 Flyway로 지식 릴리스의 버전·상태·체크섬을 관리할 등록부를 만들었습니다. |
 | 개발 하네스 | 합성 테스트 데이터, HTTP 계약 검사, 실제 MySQL 통합 테스트, 빌드 결과물의 실행 검사를 하나의 스크립트에서 실행합니다. |
 
-**기술 스택** · Java 21 · Spring Boot · Maven Wrapper · MySQL 8.4 LTS · Flyway · JUnit · ArchUnit · Testcontainers
+**기술 스택** · Java 21 · Spring Boot · Maven Wrapper · Astronomy Engine JVM · MySQL 8.4 LTS · Flyway · JUnit · ArchUnit · Testcontainers
 
 ## 로컬 실행
 
@@ -28,6 +28,13 @@ JDK 21과 Bash가 필요합니다. 첫 빌드에서 Maven Wrapper가 Maven과 �
 | --- | --- |
 | `GET http://127.0.0.1:8080/actuator/health` | 애플리케이션 상태 |
 | `GET http://127.0.0.1:8080/api/v1/system/status` | 구현 단계와 기능별 준비 상태 |
+| `GET /api/v1/sky?at=2024-03-21T12:00:00Z` | 태양·달·수성의 지구 중심 황경·황위 |
+
+```sh
+curl -G http://127.0.0.1:8080/api/v1/sky \
+  --data-urlencode "at=2024-03-21T21:00:00+09:00" \
+  --data-urlencode "bodies=SUN" --data-urlencode "bodies=MOON"
+```
 
 기본 모드는 DB 없이 실행됩니다. 로컬 MySQL을 사용하려면 Docker를 시작한 뒤 아래 명령을 실행합니다. `init`은 최초 한 번 실행하며, 개발용 MySQL은 `db-stop`으로 중지할 수 있습니다.
 

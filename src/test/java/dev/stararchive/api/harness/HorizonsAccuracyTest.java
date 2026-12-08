@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import dev.stararchive.api.adapter.astronomy.AstronomyEngineEphemeris;
+import dev.stararchive.api.domain.CelestialPosition;
 import io.github.cosinekitty.astronomy.Aberration;
 import io.github.cosinekitty.astronomy.Astronomy;
 import io.github.cosinekitty.astronomy.Body;
@@ -27,15 +29,23 @@ class HorizonsAccuracyTest {
     private static final double ARCSECONDS_PER_DEGREE = 3600;
     private static final double MAX_LONGITUDE_ERROR_ARCSECONDS = 60;
     private static final double SECONDS_PER_DAY = 86400;
-    private static final Instant PILOT_END_EXCLUSIVE = Instant.parse("2051-01-01T00:00:00Z");
-    private static final int SAMPLES_PER_BODY = 12;
     private static final DateTimeFormatter HORIZONS_DATE =
             DateTimeFormatter.ofPattern("uuuu-MMM-dd HH:mm:ss.SSS", Locale.ENGLISH);
+    private final AstronomyEngineEphemeris ephemeris = new AstronomyEngineEphemeris();
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     @Test
     void comparesGeocentricCoordinatesWithFrozenJplSamples() throws Exception {
-        var manifest = mapper.readTree(read("requests.json"));
+        compareSeries("", 12);
+    }
+
+    @Test
+    void exercisesAdapterAtAdditionalInstantsThrough2050() throws Exception {
+        compareSeries("sky-pilot/", 18);
+    }
+
+    private void compareSeries(String directory, int samplesPerBody) throws Exception {
+        var manifest = mapper.readTree(read(directory + "requests.json"));
         Instant.parse(manifest.required("retrievedAtUtc").asText());
         var requests = manifest.required("requests");
         assertThat(requests.isArray()).isTrue();
@@ -49,7 +59,7 @@ class HorizonsAccuracyTest {
 
             String rawFile = request.required("rawFile").asText();
             assertThat(rawFile).isEqualTo(body.name().toLowerCase(Locale.ROOT) + ".json");
-            byte[] original = read(rawFile);
+            byte[] original = read(directory + rawFile);
             String sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(original));
             assertThat(sha256).as("SHA-256 of %s", rawFile).isEqualTo(request.required("sha256").asText());
             JsonNode response = mapper.readTree(original);
@@ -57,9 +67,12 @@ class HorizonsAccuracyTest {
 
             String table = response.required("result").asText();
             assertThat(table).contains("Target body name: " + body + " (");
-            var references = positions(table);
+            var references = positions(table, samplesPerBody);
             var uniqueTimes = new HashSet<>(references.stream().map(ReferencePosition::at).toList());
-            assertThat(uniqueTimes).hasSize(SAMPLES_PER_BODY);
+            assertThat(uniqueTimes).hasSize(samplesPerBody);
+            if (!directory.isEmpty()) {
+                assertThat(uniqueTimes).allMatch(ephemeris.coverage()::includes);
+            }
             if (comparisonTimes.isEmpty()) {
                 comparisonTimes.addAll(uniqueTimes);
             }
@@ -68,6 +81,7 @@ class HorizonsAccuracyTest {
                 assertThat(references).anyMatch(position -> position.longitudeDeg() > 359);
                 assertThat(references).anyMatch(position -> position.longitudeDeg() < 2);
             }
+            var domainBody = CelestialPosition.Body.valueOf(body.name().toUpperCase(Locale.ROOT));
 
             var longitudeErrors = new ArrayList<Double>();
             double maxLatitudeError = 0;
@@ -75,11 +89,23 @@ class HorizonsAccuracyTest {
             int aboveThreshold = 0;
             for (var reference : references) {
                 var time = Time.fromMillisecondsSince1970(reference.at().toEpochMilli());
-                var computed = Astronomy.equatorialToEcliptic(Astronomy.geoVector(body, time, Aberration.Corrected));
-                double longitudeError = longitudeErrorArcseconds(computed.getElon(), reference.longitudeDeg());
-                var latitudeError = Math.abs(computed.getElat() - reference.latitudeDeg()) * ARCSECONDS_PER_DEGREE;
+                boolean inCoverage = ephemeris.coverage().includes(reference.at());
+                double longitude;
+                double latitude;
+                if (inCoverage) {
+                    var position = ephemeris.positionsAt(reference.at(), Set.of(domainBody)).getFirst();
+                    longitude = position.longitudeDeg();
+                    latitude = position.latitudeDeg();
+                } else {
+                    // The original far-future diagnostics exercise the library outside API coverage.
+                    var position = Astronomy.equatorialToEcliptic(Astronomy.geoVector(body, time, Aberration.Corrected));
+                    longitude = position.getElon();
+                    latitude = position.getElat();
+                }
+                double longitudeError = longitudeErrorArcseconds(longitude, reference.longitudeDeg());
+                var latitudeError = Math.abs(latitude - reference.latitudeDeg()) * ARCSECONDS_PER_DEGREE;
                 assertThat(longitudeError).as("%s at %s, longitude error (arcsec)", body, reference.at()).isFinite();
-                if (reference.at().isBefore(PILOT_END_EXCLUSIVE)) {
+                if (inCoverage) {
                     assertThat(longitudeError).as("%s at %s, pilot longitude error (arcsec)", body, reference.at())
                             .isLessThanOrEqualTo(MAX_LONGITUDE_ERROR_ARCSECONDS);
                 }
@@ -120,14 +146,14 @@ class HorizonsAccuracyTest {
         return Math.abs(Math.IEEEremainder(actual - reference, 360)) * ARCSECONDS_PER_DEGREE;
     }
 
-    private List<ReferencePosition> positions(String table) {
+    private List<ReferencePosition> positions(String table, int samplesPerBody) {
         String[] sections = table.split("\\$\\$SOE|\\$\\$EOE", -1);
         assertThat(sections).hasSize(3);
         assertThat(sections[0]).contains("Date__(UT)", "Date_________JDUT", "TDB-UT", "ObsEcLon", "ObsEcLat");
         assertThat(sections[0]).containsPattern("Center body name: Earth \\(399\\)")
                 .containsPattern("Atmos refraction:\\s+NO \\(AIRLESS\\)");
         var rows = sections[1].strip().lines().toList();
-        assertThat(rows).hasSize(SAMPLES_PER_BODY);
+        assertThat(rows).hasSize(samplesPerBody);
         var references = new ArrayList<ReferencePosition>();
         for (var row : rows) {
             String[] fields = row.split(",", -1);

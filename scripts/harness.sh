@@ -86,6 +86,8 @@ smoke() (
   [[ -n "$local_port" ]] || fail "서버 준비 시간 초과. 로그: $smoke_dir/server.log"
   curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/actuator/health" > "$smoke_dir/health.json"
   curl -fsS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/system/status" > "$smoke_dir/status.json"
+  curl -fsS --connect-timeout 1 --max-time 3 --get "http://127.0.0.1:$local_port/api/v1/sky" \
+    --data-urlencode "at=2024-03-21T21:00:00+09:00" --data-urlencode "bodies=SUN" > "$smoke_dir/sky.json"
   python3 - "$smoke_dir" <<'PY'
 import datetime
 import json
@@ -95,16 +97,27 @@ import sys
 folder = Path(sys.argv[1])
 health = json.loads((folder / 'health.json').read_text())
 status = json.loads((folder / 'status.json').read_text())
+sky = json.loads((folder / 'sky.json').read_text())
 expected = {
-    'astronomy': 'NOT_CONFIGURED', 'knowledge': 'NOT_LOADED',
+    'astronomy': 'PILOT_AVAILABLE', 'knowledge': 'NOT_LOADED',
     'reading': 'NOT_IMPLEMENTED', 'externalGenerativeAi': 'DISABLED',
 }
-if health.get('status') != 'UP' or status.get('stage') != 'ENVIRONMENT_ONLY' or status.get('capabilities') != expected:
+if health.get('status') != 'UP' or status.get('stage') != 'SKY_PILOT' or status.get('capabilities') != expected:
     raise SystemExit('HTTP smoke 계약이 일치하지 않습니다.')
+positions = sky.get('positions', [])
+if (
+    sky.get('at') != '2024-03-21T12:00:00Z'
+    or sky.get('coverage', {}).get('coordinateFrame') != 'GEOCENTRIC_TRUE_ECLIPTIC_OF_DATE'
+    or len(positions) != 1
+    or positions[0].get('body') != 'SUN'
+    or positions[0].get('provenance') != 'COMPUTED'
+    or abs(positions[0]['longitudeDeg'] - 1.3610261) > 1 / 60
+):
+    raise SystemExit('패키징한 API의 천체 조회 응답이 일치하지 않습니다.')
 report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
-    'scientificAccuracyValidated': False, 'health': health, 'system': status,
+    'scientificAccuracyValidated': False, 'health': health, 'system': status, 'sky': sky,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print('Packaged HTTP smoke: PASS')

@@ -24,6 +24,10 @@ class ArchitectureTest {
                 .should().dependOnClassesThat().resideInAPackage("..application..")
                 .check(classes);
 
+        noClasses().that().resideOutsideOfPackage("..adapter.astronomy..")
+                .should().dependOnClassesThat().resideInAPackage("io.github.cosinekitty.astronomy..")
+                .check(classes);
+
         noClasses().should().dependOnClassesThat().resideInAnyPackage(
                         "com.openai..", "com.anthropic..", "dev.langchain4j..",
                         "org.springframework.ai..", "com.google.genai..")

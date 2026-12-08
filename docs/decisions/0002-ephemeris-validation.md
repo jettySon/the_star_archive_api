@@ -4,6 +4,8 @@
 
 Java 21에서 Astronomy Engine JVM 2.1.19(MIT)를 Maven 테스트 의존성으로 고정한다. GitHub의 `v2.1.19` 배포 안내에 따라 JitPack의 `io.github.cosinekitty:astronomy:2.1.19`를 사용한다. 기준 비교의 입력과 결과는 테스트에서 사용한다. 후속 위치 API의 초기 검증 대상은 1900~2050년 태양·달·수성의 지구 중심 황경이다. 이 시기 전체를 공개 지원 범위로 확정하려면 경계와 중간 시각에 표본을 더하고 시간계 처리 정책을 확정해야 한다. [JVM 배포 안내](https://github.com/cosinekitty/astronomy/blob/v2.1.19/source/kotlin/README.md) · [MIT 라이선스](https://github.com/cosinekitty/astronomy/blob/v2.1.19/LICENSE)
 
+이 기록은 후보를 평가한 시점의 결정이다. 실행 경로 채택과 추가 검증은 [천체 조회 API 결정](0003-sky-api-pilot.md)에 기록했다.
+
 ## 비교 기준
 
 - JPL Horizons 관측자 표, 대상 ID 10·301·199, 지구 중심 `500@399`, 그레고리력, `TIME_TYPE=UT`, 대기 굴절 없음, 출력량 30(TDB−UT)과 31(날짜 기준 겉보기 황경·황위)을 사용했다. JPL 응답 서명은 API 1.2, 기준 천체력은 DE441이다. [JPL Horizons 매뉴얼](https://ssd.jpl.nasa.gov/horizons/manual.html) · [원본과 요청 기록](../../harness/reference/horizons/)

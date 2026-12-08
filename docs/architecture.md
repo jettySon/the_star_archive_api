@@ -8,9 +8,9 @@ adapter.persistence / adapter.astronomy ──▶ application.port
 ApiApplication: 실행과 구성
 ```
 
-현재 `adapter.web`에는 환경 상태 API만 있다. `application.port`에는 EphemerisPort와 KnowledgeReleasePort의 계약만 있으며 구현체를 등록하지 않는다. `domain`의 CelestialPosition은 좌표 자료의 형식·범위만 검사한다. 좌표 범위 검사는 천체 계산의 정확도 검증이 아니다.
+`adapter.web`의 천체 조회 컨트롤러는 EphemerisPort로 조회한다. Astronomy Engine과 시간계 근사는 `adapter.astronomy`에서 다루며, 지원 범위와 계산 메타데이터는 포트에서 제공한다. KnowledgeReleasePort 구현은 후속 기능에서 연결한다.
 
-코어는 Spring, JDBC, JPA와 어댑터를 참조하지 않는다. 외부 IO는 나중에 어댑터로 추가한다. 합성 구현은 테스트 쪽에만 두고 실행 경로에 자동 연결하지 않는다. ArchUnit이 의존성 경계를 검사한다.
+코어는 순수 Java로 유지한다. ArchUnit은 코어의 의존성 방향과 Astronomy Engine 참조가 계산 어댑터에 한정되는지를 검사한다. JPL 응답은 테스트의 고정 비교 자료로 사용한다.
 
 | 실행 프로필 | 역할 | DB |
 | --- | --- | --- |

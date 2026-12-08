@@ -1,11 +1,32 @@
 package dev.stararchive.api.application.port;
 
 import dev.stararchive.api.domain.CelestialPosition;
+import dev.stararchive.api.domain.CelestialPosition.Body;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
-/** Implementations must declare geocentric origin, frame, corrections and validated range. */
+/** Local position calculations with an explicitly bounded domain. */
 public interface EphemerisPort {
-    List<CelestialPosition> positionsAt(Instant at, Set<CelestialPosition.Body> bodies);
+    Coverage coverage();
+
+    List<CelestialPosition> positionsAt(Instant at, Set<Body> bodies);
+
+    record Coverage(
+            Instant fromInclusive,
+            Instant toExclusive,
+            List<Body> bodies,
+            String coordinateFrame,
+            String timeConvention,
+            String engine,
+            String engineVersion) {
+
+        public Coverage {
+            bodies = List.copyOf(bodies);
+        }
+
+        public boolean includes(Instant instant) {
+            return !instant.isBefore(fromInclusive) && instant.isBefore(toExclusive);
+        }
+    }
 }

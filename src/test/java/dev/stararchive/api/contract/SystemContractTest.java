@@ -28,10 +28,10 @@ class SystemContractTest {
         var status = http.getForEntity("/api/v1/system/status", JsonNode.class);
         assertThat(status.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(status.getHeaders().getCacheControl()).isEqualTo("no-store");
-        assertThat(status.getBody().path("stage").asText()).isEqualTo("ENVIRONMENT_ONLY");
+        assertThat(status.getBody().path("stage").asText()).isEqualTo("SKY_PILOT");
         assertThat(status.getBody().path("capabilities"))
                 .isEqualTo(new ObjectMapper().valueToTree(Map.of(
-                        "astronomy", "NOT_CONFIGURED",
+                        "astronomy", "PILOT_AVAILABLE",
                         "knowledge", "NOT_LOADED",
                         "reading", "NOT_IMPLEMENTED",
                         "externalGenerativeAi", "DISABLED")));

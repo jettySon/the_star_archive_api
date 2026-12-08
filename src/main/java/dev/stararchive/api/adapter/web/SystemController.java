@@ -14,9 +14,9 @@ public final class SystemController {
                 .cacheControl(CacheControl.noStore())
                 .body(Map.of(
                         "service", "astral-api",
-                        "stage", "ENVIRONMENT_ONLY",
+                        "stage", "SKY_PILOT",
                         "capabilities", Map.of(
-                                "astronomy", "NOT_CONFIGURED",
+                                "astronomy", "PILOT_AVAILABLE",
                                 "knowledge", "NOT_LOADED",
                                 "reading", "NOT_IMPLEMENTED",
                                 "externalGenerativeAi", "DISABLED")));

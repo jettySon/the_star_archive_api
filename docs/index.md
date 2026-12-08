@@ -6,6 +6,8 @@
 4. [개발 하네스](../harness/README.md)
 5. [검증 방법](verification.md)
 6. [개발 환경 결정 기록](decisions/0001-development-harness.md)
-7. [작업 계획 양식](exec-plans/TEMPLATE.md)
+7. [천체 계산 후보 비교](decisions/0002-ephemeris-validation.md)
+8. [천체 조회 API 시범 운영](decisions/0003-sky-api-pilot.md)
+9. [작업 계획 양식](exec-plans/TEMPLATE.md)
 
 개발 현황, 작업 기록, 비공개 설계 링크는 Git에서 제외되는 `.local/`에 모읍니다. 새 실행 계획에는 작업 계획 양식을 사용합니다.

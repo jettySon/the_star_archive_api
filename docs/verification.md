@@ -5,9 +5,9 @@
 | 변경 | 필요한 명령 | 확인할 결과 |
 | --- | --- | --- |
 | Java·포트·패키지·fixture | `./scripts/harness.sh verify` | 컴파일·아키텍처·fixture·HTTP 통과, jar 생성 |
-| 좌표 계산·기준 자료 | `./scripts/harness.sh verify --offline` | 의존성 준비 후 원본 해시, 표본, 황경 허용 오차 검사. [검증 범위](decisions/0002-ephemeris-validation.md) |
+| 좌표 계산·기준 자료 | `./scripts/harness.sh verify --offline` | 의존성 준비 후 원본 해시, 표본, 황경 허용 오차 검사. [검증 범위](decisions/0003-sky-api-pilot.md) |
 | SQL·DB·Flyway·드라이버 | `./scripts/harness.sh verify-db` | 위 검사와 실제 MySQL 통합 검사 통과 |
-| 실행 설정·패키징·스크립트 | verify 후 `./scripts/harness.sh smoke` | 만든 jar의 HTTP 계약 통과, 시작한 프로세스 종료 |
+| 실행 설정·패키징·스크립트 | verify 후 `./scripts/harness.sh smoke` | 만든 jar의 상태와 천체 조회 HTTP 계약 통과, 시작한 프로세스 종료 |
 | 로컬 compose | `db-up`, `run-mysql` | 해당 DB health와 Flyway 적용 확인 |
 | 문서 | 링크·명령·현재 상태 대조 | 미구현 기능을 완료로 표시하지 않음 |
 

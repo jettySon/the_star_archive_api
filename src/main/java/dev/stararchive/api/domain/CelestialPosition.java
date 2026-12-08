@@ -28,6 +28,6 @@ public record CelestialPosition(
     }
 
     public enum Provenance {
-        SYNTHETIC, COMPUTED_UNVALIDATED, INDEPENDENT_REFERENCE
+        SYNTHETIC, COMPUTED, COMPUTED_UNVALIDATED, INDEPENDENT_REFERENCE
     }
 }
