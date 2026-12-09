@@ -7,6 +7,18 @@ import dev.stararchive.api.domain.ZodiacMotion.Sign;
 final class FortuneReadingText {
     private FortuneReadingText() {}
 
+    static String themeLabel(String tag) {
+        return switch (tag) {
+            case "불공정" -> "당사자 모두가 의견을 말할 기회";
+            case "전제붕괴" -> "큰 변화 속에서도 확인할 수 있었던 사실";
+            case "공개" -> "이야기를 전할 사람과 설명 범위";
+            case "과잉관찰" -> "직접 확인한 사실과 전해 들은 말의 구분";
+            case "기대조정" -> "지금 확인할 수 있는 작은 성과";
+            case "비용" -> "범위를 넓힐 때 드는 시간과 자원";
+            default -> tag;
+        };
+    }
+
     static RoleText role(Role role) {
         return switch (role) {
             case TODAY -> new RoleText("오늘의 카드", "오늘 무엇에 먼저 주의를 줄지 가늠하는 자리예요.",

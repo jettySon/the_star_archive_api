@@ -257,7 +257,7 @@ class FortuneReadingContractTest {
         var lastCard = reading.path("cards").get(positions.size() - 1);
         var lastReflection = reading.path("reflections").get(positions.size() - 1);
 
-        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v2");
+        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v3");
         assertThat(lastCard.path("card").path("cardId").asText()).isEqualTo("MA01");
         assertThat(lastCard.path("lifeExample").asText()).contains("이미 확인한 합의와 내 기대를 따로 적어 보세요.");
         assertThat(lastCard.path("roleMeaning").asText()).doesNotContain("‘재개’", "행동으로 옮길", "시험할 조건");
@@ -375,6 +375,54 @@ class FortuneReadingContractTest {
                 .containsExactly("ASTROLOGY:fixture-new-moon");
     }
 
+    @Test
+    void actionDirectionAsksWhatToCheckWhenACardRaisesUnfairness() {
+        String id = drawWithKnownLayout(FortuneType.NEW_YEAR_2027, Set.of("CUKI"));
+        ok(choose(id, List.of(1, 4, deck.cardIds().indexOf("CUKI") + 1)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "RELATIONSHIPS");
+        var reading = ok(post(request));
+
+        var action = reading.path("cards").get(2);
+        assertThat(action.path("roleMeaning").asText())
+                .contains("당사자 모두가 의견을 말할 기회", "무엇부터 확인할지")
+                .doesNotContain("불공정", "행동으로 옮길");
+        assertThat(action.path("evidenceIds")).extracting(JsonNode::asText).containsExactly("TAROT:CUKI:REVERSED");
+        assertThat(reading.path("synthesis").path("text").asText()).contains("당사자 모두가 의견을 말할 기회");
+        assertThat(reading.path("evidence")).filteredOn(e -> e.path("id").asText().equals("TAROT:CUKI:REVERSED"))
+                .extracting(e -> e.path("tags").get(0).asText()).containsExactly("불공정");
+    }
+
+    @Test
+    void currentAndStrengthPositionsKeepSharingBoundariesAndResponsesToDisruption() {
+        String id = drawWithKnownLayout(FortuneType.LIFE_OVERVIEW, Set.of("SW06"));
+        ok(choose(id, List.of(1, deck.cardIds().indexOf("SW06") + 1, 2, deck.cardIds().indexOf("MA16") + 1, 4)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "RELATIONSHIPS");
+        var reading = ok(post(request));
+
+        var current = reading.path("cards").get(1);
+        assertThat(current.path("roleMeaning").asText())
+                .contains("이야기를 전할 사람과 설명 범위").doesNotContain("‘공개’");
+        var strength = reading.path("cards").get(3);
+        assertThat(strength.path("roleMeaning").asText())
+                .contains("확인할 수 있었던 사실", "취했던 대응 중 도움이 된 점").doesNotContain("전제붕괴");
+        assertThat(reading.path("synthesis").path("text").asText())
+                .contains("이야기를 전할 사람과 설명 범위", "확인할 수 있었던 사실");
+        verifyReferences(reading);
+    }
+
+    @Test
+    void synthesisConnectsThemesWithVowelAndConsonantEndingsWithoutFixedParticles() {
+        String id = drawWithKnownLayout(FortuneType.NEW_YEAR_2027);
+        ok(choose(id, List.of(1, 3, 4)));
+        var result = ok(post(request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"))));
+        assertThat(result.path("synthesis").path("text").asText())
+                .contains("‘준비’에서 먼저 확인할 점", "‘돌봄’에 관해 다음 선택")
+                .doesNotContain("‘준비’을", "‘돌봄’를");
+        verifyReferences(result);
+    }
+
     private static void verifyReferences(JsonNode snapshot) {
         var evidence = StreamSupport.stream(snapshot.path("evidence").spliterator(), false)
                 .map(item -> item.path("id").asText()).toList();
@@ -391,10 +439,14 @@ class FortuneReadingContractTest {
     }
 
     private String drawWithKnownLayout(FortuneType type) {
+        return drawWithKnownLayout(type, Set.of("MA01"));
+    }
+
+    private String drawWithKnownLayout(FortuneType type, Set<String> reversedCards) {
         var id = UUID.randomUUID();
         var now = Instant.now();
         var layout = deck.cardIds().stream().map(card -> new Card(card,
-                card.equals("MA01") ? TarotOrientation.REVERSED : TarotOrientation.UPRIGHT)).toList();
+                reversedCards.contains(card) ? TarotOrientation.REVERSED : TarotOrientation.UPRIGHT)).toList();
         sessions.create(new FortuneDrawSession(id, type, deck.version(), now.plusSeconds(1800), layout, List.of()), now);
         return id.toString();
     }
@@ -485,6 +537,9 @@ class FortuneReadingContractTest {
                 case "MA02" -> List.of("보류", "관찰");
                 case "MA01" -> resumedMotif ? List.of("재개") : List.of("도구");
                 case "MA03" -> List.of("돌봄");
+                case "MA16" -> List.of("전제붕괴");
+                case "CUKI" -> orientation == TarotOrientation.REVERSED ? List.of("불공정") : List.of("책임");
+                case "SW06" -> orientation == TarotOrientation.REVERSED ? List.of("공개") : List.of("이동");
                 default -> List.of("준비");
             };
             var text = switch (card) {

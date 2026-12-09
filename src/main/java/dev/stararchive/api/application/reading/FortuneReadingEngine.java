@@ -1,5 +1,7 @@
 package dev.stararchive.api.application.reading;
 
+import static dev.stararchive.api.application.reading.FortuneReadingText.themeLabel;
+
 import dev.stararchive.api.application.chart.TransitService;
 import dev.stararchive.api.application.draw.FortuneDrawService.DrawView;
 import dev.stararchive.api.application.draw.FortuneDrawService.SpreadSelection;
@@ -52,7 +54,7 @@ final class FortuneReadingEngine {
         var period = period(draw.fortuneType(), at);
         var coverage = at == null ? null : ephemeris.coverage();
         var versions = new Versions(draw.deckVersion(), release.version(), release.contentSha256(),
-                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v2" : "ko-fortune-v2",
+                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v3" : "ko-fortune-v3",
                 coverage == null ? null : coverage.engine(),
                 coverage == null ? null : coverage.engineVersion(), coverage == null ? null : coverage.coordinateFrame(),
                 coverage == null ? null : coverage.timeConvention(),
@@ -89,7 +91,7 @@ final class FortuneReadingEngine {
         boolean basicOnly = tarot.size() == cards.stream()
                 .filter(card -> card.policy() == TarotInterpretationPolicy.GENERAL_FALLBACK).count();
         String scope = basicOnly ? " 카드의 기본 해석에서" : "";
-        return new Passage(duration + scope + " ‘" + (shared == null ? lead.theme() : shared) + "’에 주목해 보세요.",
+        return new Passage(duration + scope + " ‘" + (shared == null ? lead.theme() : themeLabel(shared)) + "’에 주목해 보세요.",
                 shared == null ? List.of(lead.evidence().id())
                         : ids(tarot.stream().filter(item -> item.tags().contains(shared)).toList()));
     }
@@ -198,11 +200,11 @@ final class FortuneReadingEngine {
             case TODAY -> cue + "를 오늘의 일정과 대화에서 눈여겨보세요.";
             case YEAR_THEME -> cue + "가 중요한 순간을 분기마다 어떻게 알아볼지 생각해 보세요.";
             case OPPORTUNITY -> "이미 보이는 제안이나 관심사 중 " + cue + "를 확인하기 쉬운 곳을 찾아보세요.";
-            case ACTION_DIRECTION -> cue + "를 행동으로 옮길 수 있도록 실제 일과에 시간을 마련해 보세요.";
+            case ACTION_DIRECTION -> "‘" + theme + "’에 관해 이번에 무엇부터 확인할지 정해 보세요.";
             case PAST -> cue + "가 기억에 남는 결정에 어떤 영향을 주었는지 그때의 조건과 함께 돌아보세요.";
-            case PRESENT -> cue + "가 떠오르는 요즘의 장면을 골라 지금 필요한 것을 짚어 보세요.";
+            case PRESENT -> "지금 겪는 장면 하나를 골라 ‘" + theme + "’에 관해 먼저 확인할 점을 짚어 보세요.";
             case RECURRING_PATTERN -> "비슷한 반응을 보인 여러 장면에서 " + cue + "가 언제 나타났는지 비교해 보세요.";
-            case PERSONAL_STRENGTH -> "어려운 순간에 " + cue + "가 어떻게 도움이 됐는지 경험을 찾아보세요.";
+            case PERSONAL_STRENGTH -> "‘" + theme + "’에 비춰, 어려운 순간에 취했던 대응 중 도움이 된 점을 돌아보세요.";
             case FUTURE_DIRECTION -> cue + "를 고려할 만한 선택을 하나 골라 시험할 조건을 정해 보세요.";
         };
     }
@@ -216,10 +218,12 @@ final class FortuneReadingEngine {
         var common = tarot.tags().stream().filter(celestial.tags()::contains).findFirst();
         var tension = tension(tarot, celestial);
         if (common.isPresent()) {
-            text = anchor + "의 상징과 " + roleLabel + " 자리는 ‘" + common.get() + "’에서 만나요. " + celestial.text();
+            text = anchor + "의 상징과 " + roleLabel + " 자리는 ‘" + themeLabel(common.get()) + "’에서 만나요. "
+                    + celestial.text();
         } else if (tension != null) {
-            text = roleLabel + " 자리의 ‘" + tension.first() + "’과 " + anchor + "의 ‘" + tension.second()
-                    + "’을 함께 두고 어디에 힘을 쓸지 생각해 보세요. " + celestial.text();
+            text = roleLabel + " 자리에서는 ‘" + themeLabel(tension.first()) + "’에, " + anchor
+                    + "에서는 ‘" + themeLabel(tension.second()) + "’에 주목해 보세요. 두 단서가 어떤 장면에서 충돌하는지 살펴보세요. "
+                    + celestial.text();
         } else {
             text += " 이 단서를 ‘" + card.theme() + "’에 관해 생각해 볼 만한 구체적인 장면에 비춰 보세요.";
         }
@@ -265,9 +269,9 @@ final class FortuneReadingEngine {
                 }
                 var tension = tension(left.evidence(), right.evidence());
                 if (tension != null) {
-                    String common = shared == null ? "" : "여러 카드에 나타난 ‘" + shared + "’도 함께 살펴보세요. ";
-                    return new Passage("‘" + label(left) + "’ 자리에선 " + tension.first() + ", ‘" + label(right)
-                            + "’ 자리에선 " + tension.second() + "에 무게가 실려요. 두 단서 사이에 긴장이 보여요. " + common
+                    String common = shared == null ? "" : "여러 카드에 나타난 ‘" + themeLabel(shared) + "’도 함께 살펴보세요. ";
+                    return new Passage("‘" + label(left) + "’ 자리에선 " + themeLabel(tension.first()) + ", ‘" + label(right)
+                            + "’ 자리에선 " + themeLabel(tension.second()) + "에 무게가 실려요. 두 단서 사이에 긴장이 보여요. " + common
                             + "같은 상황에서 두 단서를 적용할 조건을 각각 적어 보면 어떤 선택에 더 준비가 필요한지 가늠할 수 있어요.",
                             tarot.stream().filter(item -> item.equals(left.evidence()) || item.equals(right.evidence())
                                     || shared != null && item.tags().contains(shared)).map(Evidence::id).toList());
@@ -278,24 +282,26 @@ final class FortuneReadingEngine {
             var repeated = cards.stream().filter(card -> card.evidence() != null && card.evidence().tags().contains(shared))
                     .toList();
             var roles = repeated.stream().map(FortuneReadingEngine::label).collect(Collectors.joining(" · "));
-            return new Passage(roles + " 자리에 ‘" + shared + "’에 관한 단서가 되풀이돼요. 자리마다 이 단서가 어떤 선택으로 "
+            return new Passage(roles + " 자리에 ‘" + themeLabel(shared) + "’에 관한 단서가 되풀이돼요. 자리마다 이 단서가 어떤 선택으로 "
                     + "이어지는지 비교하고, 나중에도 다시 써 볼 수 있는 기준을 하나 골라 보세요.",
                     repeated.stream().map(Card::evidence).map(Evidence::id).toList());
         }
         var used = cards.stream().filter(card -> card.evidence() != null).toList();
         if (used.size() < 2) {
             return new Passage(used.isEmpty() ? "각 자리의 성찰 질문 중 지금 상황에 닿는 하나를 골라 보세요."
-                    : label(used.getFirst()) + " 자리의 ‘" + used.getFirst().theme()
-                    + "’을 출발점으로 삼아, 다른 자리의 질문에 내 경험을 대입해 보세요.", evidenceIds);
+                    : "‘" + label(used.getFirst()) + "’ 자리의 ‘" + used.getFirst().theme()
+                    + "’에서 확인할 점을 하나 골라, 다른 자리의 질문과 함께 돌아보세요.", evidenceIds);
         }
         var start = used.getFirst();
         var end = used.getLast();
-        String middle = used.size() > 2 ? " 중간에 놓인 " + used.subList(1, used.size() - 1).stream()
-                .map(card -> label(card) + "의 ‘" + card.theme() + "’").collect(Collectors.joining(", "))
-                + "에서 살펴볼 조건도 골라 보세요." : "";
-        return new Passage(label(start) + "에서 떠올린 ‘" + start.theme() + "’을 " + label(end)
-                + "의 ‘" + end.theme() + "’을 살피는 기준으로 써 보세요." + middle
-                + " 두 단서를 함께 고려할 수 있는 작은 시도를 하나 정해 보세요.", evidenceIds);
+        String middle = used.size() > 2 ? " 중간에 놓인 "
+                + used.subList(1, used.size() - 1).stream()
+                    .map(card -> "‘" + label(card) + "’ 자리의 ‘" + card.theme() + "’").collect(Collectors.joining(" · "))
+                + "에서 이어지는 단서도 함께 살펴보세요." : "";
+        return new Passage("‘" + label(start) + "’ 자리의 ‘" + start.theme()
+                + "’에서 먼저 확인할 점을 하나 골라 보세요." + middle
+                + " 그 점을 바탕으로 ‘" + label(end) + "’ 자리의 ‘" + end.theme()
+                + "’에 관해 다음 선택에 앞서 확인할 조건을 하나 정해 보세요.", evidenceIds);
     }
 
     private static String sharedTheme(List<Evidence> tarot) {
@@ -347,7 +353,8 @@ final class FortuneReadingEngine {
 
     private record Card(SpreadSelection slot, TarotInterpretationPolicy policy, Evidence evidence, String symbolism) {
         String theme() {
-            return evidence.tags().isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "") : evidence.tags().getFirst();
+            return evidence.tags().isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "")
+                    : themeLabel(evidence.tags().getFirst());
         }
     }
 
