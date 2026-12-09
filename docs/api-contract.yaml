@@ -1911,7 +1911,12 @@ components:
         cards:
           type: array
           items: {$ref: '#/components/schemas/FortuneCardDetail'}
-        synthesis: {$ref: '#/components/schemas/FortunePassage'}
+        synthesis:
+          $ref: '#/components/schemas/FortunePassage'
+          description: >
+            CAREER and MONEY give precedence to applicable SPECIFIC text and cite its evidence
+            IDs first. Fallback or omitted positions are identified separately. A DAILY reading
+            can additionally cite its lunar-phase rule.
         celestial: {$ref: '#/components/schemas/FortuneCelestial'}
         evidence:
           type: array
@@ -1957,11 +1962,20 @@ components:
         evidenceIds: {type: array, items: {type: string}}
     FortuneCardDetail:
       type: object
-      required: [role, roleLabel, card, symbolism, roleMeaning, lifeExample, celestialConnections, evidenceIds]
+      required: [role, roleLabel, card, interpretationPolicy, symbolism, roleMeaning, lifeExample,
+        celestialConnections, evidenceIds]
       properties:
         role: {$ref: '#/components/schemas/FortuneRole'}
         roleLabel: {type: string}
         card: {$ref: '#/components/schemas/TarotDrawSelection'}
+        interpretationPolicy:
+          type: string
+          enum: [GENERAL, SPECIFIC, GENERAL_FALLBACK, UNSUPPORTED, CARD_NOT_IN_RELEASE]
+          description: >
+            Card-level scope. GENERAL uses the card's meaning for a general reading. SPECIFIC uses
+            the selected topic's text. GENERAL_FALLBACK uses the card's general meaning with a scope
+            notice. UNSUPPORTED omits tarot evidence for this topic. CARD_NOT_IN_RELEASE means
+            this card direction is absent from the published release.
         symbolism: {type: string}
         roleMeaning: {type: string}
         lifeExample: {type: string}

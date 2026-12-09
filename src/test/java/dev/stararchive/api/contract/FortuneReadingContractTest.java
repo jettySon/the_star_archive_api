@@ -104,6 +104,7 @@ class FortuneReadingContractTest {
         for (int index = 0; index < roles.size(); index++) {
             var card = reading.path("cards").get(index);
             assertThat(card.path("card")).isEqualTo(selection.path("selections").get(index).path("card"));
+            assertThat(card.path("interpretationPolicy").asText()).isEqualTo("GENERAL");
             assertThat(card.path("symbolism").asText()).isNotBlank();
             assertThat(card.path("roleMeaning").asText()).contains(". ");
             assertThat(card.path("lifeExample").asText()).contains(". ");
@@ -256,7 +257,7 @@ class FortuneReadingContractTest {
         var lastCard = reading.path("cards").get(positions.size() - 1);
         var lastReflection = reading.path("reflections").get(positions.size() - 1);
 
-        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v1");
+        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v2");
         assertThat(lastCard.path("card").path("cardId").asText()).isEqualTo("MA01");
         assertThat(lastCard.path("lifeExample").asText()).contains("이미 확인한 합의와 내 기대를 따로 적어 보세요.");
         assertThat(lastCard.path("roleMeaning").asText()).doesNotContain("‘재개’", "행동으로 옮길", "시험할 조건");
@@ -291,6 +292,87 @@ class FortuneReadingContractTest {
         assertThat(unsupported.path("limitations")).extracting(JsonNode::asText).contains("TAROT_SITUATION_UNSUPPORTED");
         assertThat(unsupported.path("synthesis").path("evidenceIds")).hasSize(1);
         assertThat(unsupported.path("cards").get(0).path("evidenceIds")).isEmpty();
+    }
+
+    @Test
+    void moneyReadingWithoutCardEvidenceKeepsTheDailyPhaseSeparate() {
+        String id = drawWithKnownLayout(FortuneType.DAILY);
+        ok(choose(id, List.of(3)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "MONEY");
+        var reading = ok(post(request));
+        var card = reading.path("cards").get(0);
+        assertThat(card.path("interpretationPolicy").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(card.path("evidenceIds")).isEmpty();
+        assertThat(reading.path("summary").path("evidenceIds")).isEmpty();
+        assertThat(reading.path("synthesis").path("text").asText())
+                .startsWith("이번 리딩에는 금전 상황에 직접 적용할 카드 근거가 없어요.")
+                .contains("오늘의 달 위상은 삭이에요.", "‘오늘의 카드’ 자리에는 이 주제의 카드 해석을 생략했어요.")
+                .doesNotContain("오늘의 카드 자리에서 다룬 우선순위");
+        assertThat(reading.path("synthesis").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("ASTROLOGY:fixture-new-moon");
+        verifyReferences(reading);
+    }
+
+    @Test
+    void careerSynthesisStartsFromSpecificEvidenceEvenWithFallbackAtBothEnds() {
+        String id = drawWithKnownLayout(FortuneType.NEW_YEAR_2027);
+        ok(choose(id, List.of(2, 4, 5)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "CAREER");
+        var reading = ok(post(request));
+        assertThat(reading.path("cards")).extracting(card -> card.path("interpretationPolicy").asText())
+                .containsExactly("GENERAL_FALLBACK", "SPECIFIC", "GENERAL_FALLBACK");
+        assertThat(reading.path("cards").get(0).path("roleMeaning").asText()).contains("카드의 기본 해석");
+        assertThat(reading.path("cards").get(0).path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA01:REVERSED");
+        assertThat(reading.path("summary").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA03:UPRIGHT");
+        assertThat(reading.path("synthesis").path("text").asText())
+                .startsWith("‘열어볼 기회’ 자리의 단서예요. 새 업무 요청을 받았다면")
+                .contains("‘올해의 주제’ · ‘실천 방향’ 자리에는 카드의 기본 해석을 사용했어요.");
+        assertThat(reading.path("synthesis").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA03:UPRIGHT");
+        verifyReferences(reading);
+        assertThat(ok(http.getForEntity(READ + "/" + request.get("requestId"), JsonNode.class))).isEqualTo(reading);
+    }
+
+    @Test
+    void moneySynthesisQuotesOnlyApplicableSituationalEvidenceInSpreadOrder() {
+        String id = drawWithKnownLayout(FortuneType.LIFE_OVERVIEW);
+        ok(choose(id, ORDER));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "MONEY");
+        var reading = ok(post(request));
+        assertThat(reading.path("cards")).extracting(card -> card.path("interpretationPolicy").asText())
+                .containsExactly("GENERAL_FALLBACK", "UNSUPPORTED", "SPECIFIC", "SPECIFIC", "GENERAL_FALLBACK");
+        assertThat(reading.path("cards").get(1).path("evidenceIds")).isEmpty();
+        assertThat(reading.path("summary").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA01:REVERSED");
+        assertThat(reading.path("synthesis").path("text").asText())
+                .startsWith("‘반복되는 패턴’ 자리의 단서예요. 서면으로 확인한 금액")
+                .contains("‘내가 가진 힘’ 자리의 단서예요. 줄어든 지출",
+                        "‘과거’ · ‘앞으로의 방향’ 자리에는 카드의 기본 해석을 사용했어요.",
+                        "‘현재’ 자리에는 이 주제의 카드 해석을 생략했어요.");
+        assertThat(reading.path("synthesis").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA01:REVERSED", "TAROT:MA03:UPRIGHT");
+        verifyReferences(reading);
+    }
+
+    @Test
+    void careerFallbackAloneDoesNotBecomeSituationalSynthesis() {
+        String id = drawWithKnownLayout(FortuneType.DAILY);
+        ok(choose(id, List.of(2)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "CAREER");
+        var reading = ok(post(request));
+        assertThat(reading.path("cards").get(0).path("interpretationPolicy").asText()).isEqualTo("GENERAL_FALLBACK");
+        assertThat(reading.path("summary").path("evidenceIds")).isEmpty();
+        assertThat(reading.path("synthesis").path("text").asText())
+                .startsWith("이번 리딩에는 직장 상황에 직접 적용할 카드 근거가 없어요.")
+                .contains("‘오늘의 카드’ 자리에는 카드의 기본 해석을 사용했어요.");
+        assertThat(reading.path("synthesis").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("ASTROLOGY:fixture-new-moon");
     }
 
     private static void verifyReferences(JsonNode snapshot) {
@@ -381,8 +463,19 @@ class FortuneReadingContractTest {
             for (var situation : Situation.values()) {
                 situations.put(situation, new SituationMeaning(SituationPolicy.GENERAL_FALLBACK, null));
             }
-            situations.put(Situation.CAREER, new SituationMeaning(SituationPolicy.SPECIFIC,
-                    "새 업무 요청을 받았다면 마감과 완료 조건을 먼저 확인해 보세요."));
+            if (!List.of("MA01", "MA04").contains(card)) {
+                situations.put(Situation.CAREER, new SituationMeaning(SituationPolicy.SPECIFIC,
+                        "새 업무 요청을 받았다면 마감과 완료 조건을 먼저 확인해 보세요."));
+            }
+            if (card.equals("MA01")) {
+                situations.put(Situation.MONEY, new SituationMeaning(SituationPolicy.SPECIFIC,
+                        "서면으로 확인한 금액과 들은 금액을 따로 적어 보세요."));
+            } else if (card.equals("MA03")) {
+                situations.put(Situation.MONEY, new SituationMeaning(SituationPolicy.SPECIFIC,
+                        "줄어든 지출이 앞으로도 유지될 조건을 살펴보세요."));
+            } else if (card.equals("MA02")) {
+                situations.put(Situation.MONEY, new SituationMeaning(SituationPolicy.UNSUPPORTED, null));
+            }
             boolean resumedMotif = card.equals("MA01") && orientation == TarotOrientation.REVERSED;
             situations.put(Situation.RECONNECTION, resumedMotif
                     ? new SituationMeaning(SituationPolicy.SPECIFIC, "이미 확인한 합의와 내 기대를 따로 적어 보세요.")

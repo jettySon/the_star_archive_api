@@ -29,7 +29,8 @@ public record FortuneReadingSnapshot(UUID readingId, Instant expiresAt, FortuneT
 
     public record Passage(String text, List<String> evidenceIds) {}
 
-    public record CardDetail(Role role, String roleLabel, Selection card, String symbolism, String roleMeaning,
+    public record CardDetail(Role role, String roleLabel, Selection card, TarotInterpretationPolicy interpretationPolicy,
+                             String symbolism, String roleMeaning,
                              String lifeExample, List<Passage> celestialConnections, List<String> evidenceIds) {}
 
     public record Celestial(List<NatalFact> natal, MoonFact dailyMoon, TransitFact dailyNatalMoonAspect) {}

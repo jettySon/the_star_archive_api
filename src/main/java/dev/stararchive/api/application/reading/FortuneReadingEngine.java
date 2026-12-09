@@ -40,8 +40,9 @@ final class FortuneReadingEngine {
         }
         var cards = draw.selections().stream().map(slot -> {
             var meaning = ReadingEngine.tarotMeaning(slot.card(), release);
-            var evidence = ReadingEngine.tarotEvidence(slot.card(), meaning, request.topic(), limitations);
-            return new Card(slot, evidence, evidence == null ? null : meaning.summary());
+            var interpretation = ReadingEngine.tarotInterpretation(slot.card(), meaning, request.topic(), limitations);
+            return new Card(slot, interpretation.policy(), interpretation.evidence(),
+                    interpretation.evidence() == null ? null : meaning.summary());
         }).toList();
         var tarot = cards.stream().map(Card::evidence).filter(Objects::nonNull).toList();
         var tags = tarot.stream().flatMap(item -> item.tags().stream()).distinct().toList();
@@ -51,7 +52,7 @@ final class FortuneReadingEngine {
         var period = period(draw.fortuneType(), at);
         var coverage = at == null ? null : ephemeris.coverage();
         var versions = new Versions(draw.deckVersion(), release.version(), release.contentSha256(),
-                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v1" : "ko-fortune-v1",
+                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v2" : "ko-fortune-v2",
                 coverage == null ? null : coverage.engine(),
                 coverage == null ? null : coverage.engineVersion(), coverage == null ? null : coverage.coordinateFrame(),
                 coverage == null ? null : coverage.timeConvention(),
@@ -62,16 +63,82 @@ final class FortuneReadingEngine {
             case NEW_YEAR_2027 -> "2027년 한 해의 선택을 살펴봐요.";
             case LIFE_OVERVIEW -> "지나온 경험부터 앞으로의 선택까지 살펴봐요.";
         };
-        var lead = cards.stream().filter(card -> card.evidence() != null).findFirst().orElse(null);
-        String core = shared != null ? shared : lead == null ? "각 자리에서 살펴볼 질문" : lead.theme();
-        var summary = new Passage(duration + " ‘" + core + "’에 주목해 보세요.",
-                shared != null ? ids(tarot.stream().filter(item -> item.tags().contains(shared)).toList())
-                        : lead == null ? List.of() : List.of(lead.evidence().id()));
+        Passage summary;
+        Passage synthesis;
+        if (request.topic() == ReadingTopic.CAREER || request.topic() == ReadingTopic.MONEY) {
+            var specific = cards.stream().filter(card -> card.policy() == TarotInterpretationPolicy.SPECIFIC).toList();
+            String topicLabel = request.topic() == ReadingTopic.CAREER ? "직장" : "금전";
+            summary = topicSummary(duration, topicLabel, specific);
+            synthesis = topicSynthesis(specific, topicLabel, sky);
+        } else {
+            summary = summary(duration, cards, tarot, shared);
+            synthesis = reconnectionSpread ? reconnectionSynthesis(cards, tarot) : synthesis(cards, tarot, sky, shared);
+        }
         var reflections = cards.stream().map(card -> reflection(card, reconnectionSpread)).toList();
-        var synthesis = reconnectionSpread ? reconnectionSynthesis(cards, tarot) : synthesis(cards, tarot, sky, shared);
+        synthesis = new Passage(synthesis.text() + policyNotes(cards), synthesis.evidenceIds());
         return new FortuneReadingSnapshot(request.requestId(), draw.expiresAt(), draw.fortuneType(), period,
                 request.topic(), "REFLECTION", versions, summary, details, synthesis,
                 sky.facts(), evidence, ReadingEngine.sources(release, evidence), List.copyOf(limitations), reflections);
+    }
+
+    private static Passage summary(String duration, List<Card> cards, List<Evidence> tarot, String shared) {
+        var lead = cards.stream().filter(card -> card.evidence() != null).findFirst().orElse(null);
+        if (lead == null) {
+            return new Passage(duration + " 이 리딩에 적용할 카드 해석은 없어요.", List.of());
+        }
+        boolean basicOnly = tarot.size() == cards.stream()
+                .filter(card -> card.policy() == TarotInterpretationPolicy.GENERAL_FALLBACK).count();
+        String scope = basicOnly ? " 카드의 기본 해석에서" : "";
+        return new Passage(duration + scope + " ‘" + (shared == null ? lead.theme() : shared) + "’에 주목해 보세요.",
+                shared == null ? List.of(lead.evidence().id())
+                        : ids(tarot.stream().filter(item -> item.tags().contains(shared)).toList()));
+    }
+
+    private static Passage topicSummary(String duration, String topic, List<Card> specific) {
+        if (specific.isEmpty()) {
+            return new Passage(duration + " " + noSpecificEvidence(topic), List.of());
+        }
+        var lead = specific.getFirst();
+        return new Passage(duration + " ‘" + label(lead) + "’ 자리의 " + topic + " 단서예요. "
+                + sentence(lead.evidence().text()), List.of(lead.evidence().id()));
+    }
+
+    private static Passage topicSynthesis(List<Card> specific, String topic, FortuneCelestialReading sky) {
+        var evidenceIds = new ArrayList<String>();
+        String text = noSpecificEvidence(topic);
+        if (!specific.isEmpty()) {
+            text = specific.stream().map(card -> "‘" + label(card) + "’ 자리의 단서예요. "
+                    + sentence(card.evidence().text())).collect(Collectors.joining(" "));
+            if (specific.size() > 1) {
+                text += "직장".equals(topic)
+                        ? " 각 자리에서 나온 단서를 바탕으로 먼저 확인할 업무 조건과 내가 할 다음 행동을 하나씩 골라 보세요."
+                        : " 각 자리에서 나온 단서를 바탕으로 확인한 금액과 아직 확인해야 할 조건을 나눠 적어 보세요.";
+            }
+            specific.forEach(card -> evidenceIds.add(card.evidence().id()));
+        }
+        if (sky.facts().dailyMoon() != null) {
+            var phase = sky.daily().getFirst();
+            text += " 오늘의 달 위상은 " + FortuneReadingText.phase(sky.facts().dailyMoon().phase()).label()
+                    + "이에요. " + sentence(phase.text());
+            evidenceIds.add(phase.id());
+        }
+        return new Passage(text, List.copyOf(evidenceIds));
+    }
+
+    private static String noSpecificEvidence(String topic) {
+        return "이번 리딩에는 " + topic + " 상황에 직접 적용할 카드 근거가 없어요.";
+    }
+
+    private static String policyNotes(List<Card> cards) {
+        return describePolicy(cards, TarotInterpretationPolicy.GENERAL_FALLBACK, "에는 카드의 기본 해석을 사용했어요.")
+                + describePolicy(cards, TarotInterpretationPolicy.UNSUPPORTED, "에는 이 주제의 카드 해석을 생략했어요.")
+                + describePolicy(cards, TarotInterpretationPolicy.CARD_NOT_IN_RELEASE, "의 카드 방향은 발행 지식에 없어요.");
+    }
+
+    private static String describePolicy(List<Card> cards, TarotInterpretationPolicy policy, String message) {
+        String roles = cards.stream().filter(card -> card.policy() == policy)
+                .map(card -> "‘" + label(card) + "’").collect(Collectors.joining(" · "));
+        return roles.isEmpty() ? "" : " " + roles + " 자리" + message;
     }
 
     private static Period period(FortuneType type, Instant at) {
@@ -91,6 +158,9 @@ final class FortuneReadingEngine {
         var item = card.evidence();
         String roleMeaning = item == null || reconnectionSpread ? role.purpose() : role.purpose() + " "
                 + roleMeaning(card.slot().role(), card.theme());
+        if (card.policy() == TarotInterpretationPolicy.GENERAL_FALLBACK) {
+            roleMeaning = "이 주제의 전용 문장이 없어 카드의 기본 해석을 참고해요. " + roleMeaning;
+        }
         String example = role.example();
         if (item != null && !item.text().equals(card.symbolism())) {
             example = sentence(item.text()) + " " + example;
@@ -108,8 +178,12 @@ final class FortuneReadingEngine {
                 connections.add(connection(card, role.label(), "오늘 달과 출생 달의 애스펙트", sky.daily().get(1)));
             }
         }
-        return new CardDetail(card.slot().role(), role.label(), card.slot().card(),
-                item == null ? "이 방향과 주제에 적용할 수 있는 발행 카드 해석이 없어요." : card.symbolism(),
+        String symbolism = switch (card.policy()) {
+            case UNSUPPORTED -> "이 카드에는 선택한 주제의 해석을 제공하지 않아요.";
+            case CARD_NOT_IN_RELEASE -> "발행 지식에 이 카드 방향의 해석이 없어요.";
+            default -> card.symbolism();
+        };
+        return new CardDetail(card.slot().role(), role.label(), card.slot().card(), card.policy(), symbolism,
                 roleMeaning, example, List.copyOf(connections),
                 item == null ? List.of() : List.of(item.id()));
     }
@@ -167,10 +241,14 @@ final class FortuneReadingEngine {
             var phase = sky.daily().getFirst();
             String label = FortuneReadingText.phase(sky.facts().dailyMoon().phase()).label();
             var daily = cards.getFirst();
-            String focal = daily.evidence() == null ? "오늘의 카드 자리에서 다룬 우선순위"
+            if (daily.evidence() == null) {
+                return new Passage("오늘의 " + label + " 위상을 하루를 돌아보는 단서로 활용해 보세요. "
+                        + sentence(phase.text()), List.of(phase.id()));
+            }
+            String focal = daily.policy() == TarotInterpretationPolicy.GENERAL_FALLBACK
+                    ? "카드의 기본 해석이 담은 ‘" + daily.theme() + "’"
                     : "오늘의 카드가 건넨 ‘" + daily.theme() + "’";
-            String bridge = daily.evidence() == null ? ""
-                    : " 그 일을 해볼 때 ‘" + daily.theme() + "’에 관해 무엇을 새로 확인할 수 있을지 생각해 보세요.";
+            String bridge = " 그 일을 해볼 때 ‘" + daily.theme() + "’에 관해 무엇을 새로 확인할 수 있을지 생각해 보세요.";
             return new Passage(label + "의 상징을 " + focal + "에 비춰 보세요. " + phase.text() + bridge
                     + " 오늘 밤, 이 초점이 실제 선택에서 언제 도움이 됐는지 한 줄 남겨 보세요.",
                     Stream.concat(tarot.stream(), Stream.of(phase)).map(Evidence::id).toList());
@@ -267,7 +345,7 @@ final class FortuneReadingEngine {
         return evidence.stream().map(Evidence::id).toList();
     }
 
-    private record Card(SpreadSelection slot, Evidence evidence, String symbolism) {
+    private record Card(SpreadSelection slot, TarotInterpretationPolicy policy, Evidence evidence, String symbolism) {
         String theme() {
             return evidence.tags().isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "") : evidence.tags().getFirst();
         }

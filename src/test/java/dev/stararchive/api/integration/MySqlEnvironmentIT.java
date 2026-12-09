@@ -366,6 +366,9 @@ class MySqlEnvironmentIT {
             var reading = response.getBody();
             assertThat(reading.path("versions").path("knowledge").asText()).isEqualTo(FIXTURE_VERSION);
             assertThat(reading.path("cards").get(0).path("evidenceIds").get(0).asText()).startsWith("TAROT:MA00:");
+            assertThat(reading.path("cards")).extracting(card -> card.path("interpretationPolicy").asText())
+                    .containsExactly("GENERAL", "CARD_NOT_IN_RELEASE", "CARD_NOT_IN_RELEASE");
+            assertThat(reading.path("synthesis").path("text").asText()).contains("발행 지식에 없어요.");
             assertThat(reading.path("limitations")).extracting(JsonNode::asText).contains("CARD_NOT_IN_RELEASE");
             assertThat(reading.path("celestial").hasNonNull("dailyMoon")).isFalse();
             assertThat(http.getForObject("/api/v1/fortune-readings/" + readingId, JsonNode.class)).isEqualTo(reading);

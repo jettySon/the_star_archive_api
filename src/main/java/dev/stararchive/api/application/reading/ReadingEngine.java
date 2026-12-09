@@ -154,7 +154,7 @@ final class ReadingEngine {
 
     static Evidence tarotEvidence(Selection card, PublishedRelease release, ReadingTopic topic,
                                            Set<Limitation> limits) {
-        return tarotEvidence(card, tarotMeaning(card, release), topic, limits);
+        return tarotInterpretation(card, tarotMeaning(card, release), topic, limits).evidence();
     }
 
     static TarotMeaning tarotMeaning(Selection card, PublishedRelease release) {
@@ -163,27 +163,38 @@ final class ReadingEngine {
                 .findFirst().orElse(null);
     }
 
-    static Evidence tarotEvidence(Selection card, TarotMeaning meaning, ReadingTopic topic, Set<Limitation> limits) {
+    static TarotInterpretation tarotInterpretation(Selection card, TarotMeaning meaning, ReadingTopic topic,
+                                                   Set<Limitation> limits) {
         if (meaning == null) {
             limits.add(Limitation.CARD_NOT_IN_RELEASE);
-            return null;
+            return new TarotInterpretation(TarotInterpretationPolicy.CARD_NOT_IN_RELEASE, null);
         }
 
         String text = meaning.summary();
+        var policy = TarotInterpretationPolicy.GENERAL;
         if (topic.situation() != null) {
             var context = meaning.situations().get(topic.situation());
             switch (context.policy()) {
-                case SPECIFIC -> text = context.text();
-                case GENERAL_FALLBACK -> limits.add(Limitation.TAROT_GENERAL_FALLBACK);
+                case SPECIFIC -> {
+                    text = context.text();
+                    policy = TarotInterpretationPolicy.SPECIFIC;
+                }
+                case GENERAL_FALLBACK -> {
+                    limits.add(Limitation.TAROT_GENERAL_FALLBACK);
+                    policy = TarotInterpretationPolicy.GENERAL_FALLBACK;
+                }
                 case UNSUPPORTED -> {
                     limits.add(Limitation.TAROT_SITUATION_UNSUPPORTED);
-                    return null;
+                    return new TarotInterpretation(TarotInterpretationPolicy.UNSUPPORTED, null);
                 }
             }
         }
-        return new Evidence("TAROT:" + card.cardId() + ":" + card.orientation(), EvidenceKind.TAROT,
+        var evidence = new Evidence("TAROT:" + card.cardId() + ":" + card.orientation(), EvidenceKind.TAROT,
                 text, tags(meaning.tags()), meaning.citations(), List.of());
+        return new TarotInterpretation(policy, evidence);
     }
+
+    record TarotInterpretation(TarotInterpretationPolicy policy, Evidence evidence) {}
 
     private static List<TransitFact> transitFacts(TransitPreview transit) {
         if (transit == null) {
