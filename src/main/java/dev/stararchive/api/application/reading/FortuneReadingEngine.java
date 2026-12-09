@@ -32,6 +32,8 @@ final class FortuneReadingEngine {
 
     FortuneReadingSnapshot interpret(FortuneReadingRequest request, DrawView draw, PublishedRelease release,
                                      EphemerisPort ephemeris, Instant at) {
+        boolean reconnectionSpread = request.topic() == ReadingTopic.RECONNECTION
+                && draw.fortuneType() != FortuneType.DAILY;
         var limitations = EnumSet.noneOf(Limitation.class);
         if (request.natal().effectiveMoonSign() == null) {
             limitations.add(Limitation.BIRTH_TIME_NOT_PROVIDED);
@@ -44,12 +46,13 @@ final class FortuneReadingEngine {
         var tarot = cards.stream().map(Card::evidence).filter(Objects::nonNull).toList();
         var tags = tarot.stream().flatMap(item -> item.tags().stream()).distinct().toList();
         var sky = FortuneCelestialReading.resolve(request.natal(), at, ephemeris, release, tags);
-        var details = cards.stream().map(card -> detail(card, sky)).toList();
+        var details = cards.stream().map(card -> detail(card, sky, reconnectionSpread)).toList();
         var evidence = Stream.of(tarot, sky.natal(), sky.daily()).flatMap(List::stream).toList();
         var period = period(draw.fortuneType(), at);
         var coverage = at == null ? null : ephemeris.coverage();
         var versions = new Versions(draw.deckVersion(), release.version(), release.contentSha256(),
-                "fortune-evidence-v1", "ko-fortune-v1", coverage == null ? null : coverage.engine(),
+                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v1" : "ko-fortune-v1",
+                coverage == null ? null : coverage.engine(),
                 coverage == null ? null : coverage.engineVersion(), coverage == null ? null : coverage.coordinateFrame(),
                 coverage == null ? null : coverage.timeConvention(),
                 sky.facts().dailyNatalMoonAspect() == null ? null : TransitService.RULE_SET);
@@ -64,9 +67,10 @@ final class FortuneReadingEngine {
         var summary = new Passage(duration + " ‘" + core + "’에 주목해 보세요.",
                 shared != null ? ids(tarot.stream().filter(item -> item.tags().contains(shared)).toList())
                         : lead == null ? List.of() : List.of(lead.evidence().id()));
-        var reflections = cards.stream().map(FortuneReadingEngine::reflection).toList();
+        var reflections = cards.stream().map(card -> reflection(card, reconnectionSpread)).toList();
+        var synthesis = reconnectionSpread ? reconnectionSynthesis(cards, tarot) : synthesis(cards, tarot, sky, shared);
         return new FortuneReadingSnapshot(request.requestId(), draw.expiresAt(), draw.fortuneType(), period,
-                request.topic(), "REFLECTION", versions, summary, details, synthesis(cards, tarot, sky, shared),
+                request.topic(), "REFLECTION", versions, summary, details, synthesis,
                 sky.facts(), evidence, ReadingEngine.sources(release, evidence), List.copyOf(limitations), reflections);
     }
 
@@ -82,10 +86,10 @@ final class FortuneReadingEngine {
         };
     }
 
-    private static CardDetail detail(Card card, FortuneCelestialReading sky) {
-        var role = FortuneReadingText.role(card.slot().role());
+    private static CardDetail detail(Card card, FortuneCelestialReading sky, boolean reconnectionSpread) {
+        var role = roleText(card, reconnectionSpread);
         var item = card.evidence();
-        String roleMeaning = item == null ? role.purpose() : role.purpose() + " "
+        String roleMeaning = item == null || reconnectionSpread ? role.purpose() : role.purpose() + " "
                 + roleMeaning(card.slot().role(), card.theme());
         String example = role.example();
         if (item != null && !item.text().equals(card.symbolism())) {
@@ -146,6 +150,16 @@ final class FortuneReadingEngine {
             text += " 이 단서를 ‘" + card.theme() + "’에 관해 생각해 볼 만한 구체적인 장면에 비춰 보세요.";
         }
         return new Passage(text, List.of(tarot.id(), celestial.id()));
+    }
+
+    private static Passage reconnectionSynthesis(List<Card> cards, List<Evidence> tarot) {
+        String opening = tarot.isEmpty() ? "이 배치에서 재회에 적용할 수 있는 카드 해석은 없어요. "
+                : cards.stream().filter(card -> card.evidence() != null).map(FortuneReadingEngine::label)
+                        .collect(Collectors.joining(" · ", "", " 자리에서 떠오른 경험을 돌아보세요. "));
+        return new Passage(opening + "내가 바라는 변화와 상대가 직접 밝힌 연락 의사를 나누어 적어 보세요. "
+                + "상대가 요청한 거리를 존중하고, 이미 달라진 행동이나 합의가 있었는지 살펴보세요. "
+                + "연락 의사가 확인되지 않았거나 상대가 거리를 요청했다면, 상대에게 연락하지 않아도 내 일상에서 정리할 수 있는 일을 하나 골라 보세요.",
+                ids(tarot));
     }
 
     private static Passage synthesis(List<Card> cards, List<Evidence> tarot, FortuneCelestialReading sky, String shared) {
@@ -226,14 +240,23 @@ final class FortuneReadingEngine {
         return null;
     }
 
-    private static Reflection reflection(Card card) {
-        var role = FortuneReadingText.role(card.slot().role());
+    private static Reflection reflection(Card card, boolean reconnectionSpread) {
+        var role = roleText(card, reconnectionSpread);
+        if (reconnectionSpread) {
+            var evidenceIds = card.evidence() == null ? List.<String>of() : List.of(card.evidence().id());
+            return new Reflection(card.slot().role(), role.question(), role.action(), evidenceIds);
+        }
         if (card.evidence() == null) {
             return new Reflection(card.slot().role(), role.question().replace("이 단서", "살피고 싶은 주제")
                     .replace("이 주제", "살피고 싶은 주제"), role.action(), List.of());
         }
         String question = "‘" + card.theme() + "’에 관해 떠오르는 장면을 생각해 보세요. " + role.question();
         return new Reflection(card.slot().role(), question, role.action(), List.of(card.evidence().id()));
+    }
+
+    private static FortuneReadingText.RoleText roleText(Card card, boolean reconnectionSpread) {
+        var role = card.slot().role();
+        return reconnectionSpread ? FortuneReadingText.reconnectionRole(role) : FortuneReadingText.role(role);
     }
 
     private static String label(Card card) {

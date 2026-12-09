@@ -244,9 +244,37 @@ class FortuneReadingContractTest {
                 .isEqualTo("REVERSED");
     }
 
+    @ParameterizedTest
+    @EnumSource(value = FortuneType.class, names = {"NEW_YEAR_2027", "LIFE_OVERVIEW"})
+    void reconnectionSpreadsReflectOnKnownBoundariesWithoutSuggestingContact(FortuneType type) {
+        String id = drawWithKnownLayout(type);
+        var positions = type == FortuneType.NEW_YEAR_2027 ? List.of(5, 3, 2) : List.of(5, 3, 4, 1, 2);
+        ok(choose(id, positions));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "RECONNECTION");
+        var reading = ok(post(request));
+        var lastCard = reading.path("cards").get(positions.size() - 1);
+        var lastReflection = reading.path("reflections").get(positions.size() - 1);
+
+        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v1");
+        assertThat(lastCard.path("card").path("cardId").asText()).isEqualTo("MA01");
+        assertThat(lastCard.path("lifeExample").asText()).contains("이미 확인한 합의와 내 기대를 따로 적어 보세요.");
+        assertThat(lastCard.path("roleMeaning").asText()).doesNotContain("‘재개’", "행동으로 옮길", "시험할 조건");
+        assertThat(lastReflection.path("action").asText()).contains("상대에게 연락하지 않아도");
+        assertThat(reading.path("synthesis").path("text").asText())
+                .contains("상대가 직접 밝힌 연락 의사", "상대가 요청한 거리를 존중", "상대에게 연락하지 않아도")
+                .doesNotContain("작은 시도를");
+        assertThat(reading.path("synthesis").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA01:REVERSED");
+        assertThat(reading.path("reflections").get(1).path("evidenceIds")).isEmpty();
+        assertThat(reading.path("reflections").toString()).doesNotContain("부담 없이 물어볼 사람", "작은 실험");
+        assertThat(reading.path("limitations")).extracting(JsonNode::asText).contains("TAROT_SITUATION_UNSUPPORTED");
+        assertThat(ok(http.getForEntity(READ + "/" + request.get("requestId"), JsonNode.class))).isEqualTo(reading);
+    }
+
     @Test
     void preservesPublishedSituationPolicies() {
-        String id = open(FortuneType.DAILY);
+        String id = drawWithKnownLayout(FortuneType.DAILY);
         ok(choose(id, List.of(1)));
         var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
         request.put("topic", "CAREER");
@@ -278,6 +306,15 @@ class FortuneReadingContractTest {
                 assertThat(connection.path("evidenceIds")).extracting(JsonNode::asText).isSubsetOf(evidence);
             }
         }
+    }
+
+    private String drawWithKnownLayout(FortuneType type) {
+        var id = UUID.randomUUID();
+        var now = Instant.now();
+        var layout = deck.cardIds().stream().map(card -> new Card(card,
+                card.equals("MA01") ? TarotOrientation.REVERSED : TarotOrientation.UPRIGHT)).toList();
+        sessions.create(new FortuneDrawSession(id, type, deck.version(), now.plusSeconds(1800), layout, List.of()), now);
+        return id.toString();
     }
 
     private String open(FortuneType type) {
@@ -346,11 +383,14 @@ class FortuneReadingContractTest {
             }
             situations.put(Situation.CAREER, new SituationMeaning(SituationPolicy.SPECIFIC,
                     "새 업무 요청을 받았다면 마감과 완료 조건을 먼저 확인해 보세요."));
-            situations.put(Situation.RECONNECTION, new SituationMeaning(SituationPolicy.UNSUPPORTED, null));
+            boolean resumedMotif = card.equals("MA01") && orientation == TarotOrientation.REVERSED;
+            situations.put(Situation.RECONNECTION, resumedMotif
+                    ? new SituationMeaning(SituationPolicy.SPECIFIC, "이미 확인한 합의와 내 기대를 따로 적어 보세요.")
+                    : new SituationMeaning(SituationPolicy.UNSUPPORTED, null));
             var tags = switch (card) {
                 case "MA04" -> List.of("실행", "관찰");
                 case "MA02" -> List.of("보류", "관찰");
-                case "MA01" -> orientation == TarotOrientation.REVERSED ? List.of("도구", "확인") : List.of("도구");
+                case "MA01" -> resumedMotif ? List.of("재개") : List.of("도구");
                 case "MA03" -> List.of("돌봄");
                 default -> List.of("준비");
             };
