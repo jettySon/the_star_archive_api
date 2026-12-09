@@ -4,11 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.sql.SQLException;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -79,8 +81,9 @@ class MySqlEnvironmentIT {
     @Test
     void migrationIsValidEmptyAndNonDestructive() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_draw_session", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_three_card_draw_session", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_release", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo("+00:00");
@@ -140,6 +143,7 @@ class MySqlEnvironmentIT {
             assertThat(response.getBody().has("review")).isFalse();
             assertThat(knowledgeStatus()).isEqualTo("PUBLISHED_AVAILABLE");
             verifyReadingUsesThePublishedArtifact();
+            verifySpreadUsesThePublishedArtifact();
 
             Files.writeString(artifact, "{}");
             var unavailable = http.getForEntity(KNOWLEDGE_PATH, JsonNode.class);
@@ -163,8 +167,8 @@ class MySqlEnvironmentIT {
         var ready = new CountDownLatch(2);
         var start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
-            var first = pool.submit(() -> chooseWhenReady(path, 1, ready, start));
-            var second = pool.submit(() -> chooseWhenReady(path, 78, ready, start));
+            var first = pool.submit(() -> chooseWhenReady(path, Map.of("position", 1), ready, start));
+            var second = pool.submit(() -> chooseWhenReady(path, Map.of("position", 78), ready, start));
             boolean bothReady = ready.await(5, TimeUnit.SECONDS);
             start.countDown();
             assertThat(bothReady).isTrue();
@@ -212,18 +216,63 @@ class MySqlEnvironmentIT {
         }
     }
 
-    private ResponseEntity<JsonNode> chooseWhenReady(String path, int position, CountDownLatch ready,
-                                                       CountDownLatch start) throws InterruptedException {
+    @Test
+    void threeCardSelectionPersistsTheWholeWinningOrderAndExpires() throws Exception {
+        String base = "/api/v1/three-card-draw-sessions";
+        String id = http.postForObject(base, null, JsonNode.class).path("sessionId").asText();
+        String path = base + "/" + id;
+        var firstPick = List.of(17, 42, 5);
+        var secondPick = List.of(5, 42, 17);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> chooseWhenReady(path, Map.of("positions", firstPick), ready, start));
+            var second = pool.submit(() -> chooseWhenReady(path, Map.of("positions", secondPick), ready, start));
+            boolean bothReady = ready.await(5, TimeUnit.SECONDS);
+            start.countDown();
+            assertThat(bothReady).isTrue();
+            var a = first.get(10, TimeUnit.SECONDS);
+            var b = second.get(10, TimeUnit.SECONDS);
+            assertThat(List.of(a.getStatusCode(), b.getStatusCode()))
+                    .containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+
+            boolean firstWon = a.getStatusCode().equals(HttpStatus.OK);
+            var positions = firstWon ? firstPick : secondPick;
+            var winner = firstWon ? a.getBody() : b.getBody();
+            String stored = jdbc.queryForObject(
+                    "SELECT selected_positions FROM tarot_three_card_draw_session WHERE id = ?", String.class, id);
+            var mapper = JsonMapper.builder().build();
+            assertThat(mapper.readTree(stored)).isEqualTo(mapper.valueToTree(positions));
+            assertThat(winner.path("selections")).extracting(item -> item.path("card").path("position").asInt())
+                    .containsExactlyElementsOf(positions);
+            assertThat(winner.path("selections")).extracting(item -> item.path("card").path("cardId").asText())
+                    .doesNotHaveDuplicates();
+            assertThat(http.getForObject(path, JsonNode.class)).isEqualTo(winner);
+            assertThat(choose(path, Map.of("positions", positions)).getBody()).isEqualTo(winner);
+
+            jdbc.update("UPDATE tarot_three_card_draw_session SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 SECOND WHERE id = ?", id);
+            assertThat(http.getForEntity(path, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(choose(path, Map.of("positions", positions)).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        } finally {
+            jdbc.update("DELETE FROM tarot_three_card_draw_session WHERE id = ?", id);
+        }
+    }
+
+    private ResponseEntity<JsonNode> chooseWhenReady(String path, Map<String, ?> payload, CountDownLatch ready,
+                                                      CountDownLatch start) throws InterruptedException {
         ready.countDown();
         if (!start.await(5, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Concurrent draw request did not start.");
         }
-        return choose(path, position);
+        return choose(path, payload);
     }
 
     private ResponseEntity<JsonNode> choose(String path, int position) {
-        return http.exchange(path + "/selection", HttpMethod.PUT, new HttpEntity<>(Map.of("position", position)),
-                JsonNode.class);
+        return choose(path, Map.of("position", position));
+    }
+
+    private ResponseEntity<JsonNode> choose(String path, Map<String, ?> payload) {
+        return http.exchange(path + "/selection", HttpMethod.PUT, new HttpEntity<>(payload), JsonNode.class);
     }
 
     private void verifyReadingUsesThePublishedArtifact() {
@@ -248,6 +297,39 @@ class MySqlEnvironmentIT {
             assertThat(http.getForObject("/api/v1/readings/" + requestId, JsonNode.class)).isEqualTo(reading.getBody());
         } finally {
             jdbc.update("DELETE FROM tarot_draw_session WHERE id = ?", id);
+        }
+    }
+
+    private void verifySpreadUsesThePublishedArtifact() {
+        String base = "/api/v1/three-card-draw-sessions";
+        String id = http.postForObject(base, null, JsonNode.class).path("sessionId").asText();
+        try {
+            String cardLocation = jdbc.queryForObject("""
+                    SELECT JSON_UNQUOTE(JSON_SEARCH(deck_layout, 'one', 'MA00', NULL, '$[*].cardId'))
+                    FROM tarot_three_card_draw_session WHERE id = ?
+                    """, String.class, id);
+            int position = Integer.parseInt(cardLocation.substring(2, cardLocation.indexOf(']'))) + 1;
+            var positions = List.of(position, position % 78 + 1, (position + 1) % 78 + 1);
+            assertThat(choose(base + "/" + id, Map.of("positions", positions)).getStatusCode()).isEqualTo(HttpStatus.OK);
+            String readingId = UUID.randomUUID().toString();
+            var request = Map.of("requestId", readingId, "drawSessionId", id, "at", "2024-04-08T18:00:00Z",
+                    "birth", Map.of("birthDate", "2024-03-21", "birthTime", "21:00", "timeZone", "Asia/Seoul"));
+            var response = http.postForEntity("/api/v1/three-card-readings", request, JsonNode.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            var reading = response.getBody();
+            assertThat(reading.path("versions").path("knowledge").asText()).isEqualTo(FIXTURE_VERSION);
+            var cards = reading.path("cards");
+            assertThat(cards).hasSize(3);
+            assertThat(cards.get(0).path("interpretation").path("id").asText()).startsWith("TAROT:MA00:");
+            for (int index = 1; index < cards.size(); index++) {
+                assertThat(cards.get(index).hasNonNull("interpretation")).isFalse();
+                assertThat(cards.get(index).path("limitations")).extracting(JsonNode::asText)
+                        .containsExactly("CARD_NOT_IN_RELEASE");
+            }
+            assertThat(reading.path("astrology").get(0).path("id").asText()).isEqualTo("ASTROLOGY:fixture-rule");
+            assertThat(http.getForObject("/api/v1/three-card-readings/" + readingId, JsonNode.class)).isEqualTo(reading);
+        } finally {
+            jdbc.update("DELETE FROM tarot_three_card_draw_session WHERE id = ?", id);
         }
     }
 

@@ -11,11 +11,12 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
 public final class TarotDrawService {
-    private static final Duration SESSION_LIFETIME = Duration.ofMinutes(30);
+    static final Duration SESSION_LIFETIME = Duration.ofMinutes(30);
 
     private final TarotDeck deck;
     private final Clock clock;
@@ -30,16 +31,20 @@ public final class TarotDrawService {
     }
 
     public DrawView create() {
+        var layout = shuffledLayout(deck, random);
+        Instant now = now();
+        var session = new TarotDrawSession(UUID.randomUUID(), deck.version(), now.plus(SESSION_LIFETIME), layout, null);
+        sessions.create(session, now);
+        return view(session);
+    }
+
+    static List<Card> shuffledLayout(TarotDeck deck, RandomGenerator random) {
         var layout = new ArrayList<Card>(TarotDeck.CARD_COUNT);
         for (var cardId : deck.cardIds()) {
             layout.add(new Card(cardId, random.nextBoolean() ? TarotOrientation.UPRIGHT : TarotOrientation.REVERSED));
         }
         Collections.shuffle(layout, random);
-
-        Instant now = now();
-        var session = new TarotDrawSession(UUID.randomUUID(), deck.version(), now.plus(SESSION_LIFETIME), layout, null);
-        sessions.create(session, now);
-        return view(session);
+        return layout;
     }
 
     public DrawView read(UUID sessionId) {

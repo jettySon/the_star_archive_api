@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: The Star Archive API
   version: 0.1.0-SNAPSHOT
-  description: Local astronomy, approved symbolic knowledge, one-card tarot draws and rule-based readings.
+  description: Local astronomy, approved symbolic knowledge, tarot draws and rule-based readings.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -519,6 +519,138 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/ReadingProblem'}
+  /api/v1/three-card-draw-sessions:
+    post:
+      operationId: createThreeCardDraw
+      summary: Create a 30-minute three-card draw session with a face-down deck
+      responses:
+        '201':
+          description: Open draw session
+          headers:
+            Location:
+              schema: {type: string, format: uri-reference}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ThreeCardDrawSession'}
+  /api/v1/three-card-draw-sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/TarotDrawSessionId'
+    get:
+      operationId: getThreeCardDraw
+      summary: Retrieve the draw and its ordered selection
+      responses:
+        '200':
+          $ref: '#/components/responses/ThreeCardDrawOk'
+        '404':
+          $ref: '#/components/responses/TarotDrawSessionMissing'
+  /api/v1/three-card-draw-sessions/{sessionId}/selection:
+    parameters:
+      - $ref: '#/components/parameters/TarotDrawSessionId'
+    put:
+      operationId: chooseThreeCardPositions
+      summary: Atomically confirm exactly three distinct face-down positions in order
+      description: The submitted order assigns past, present, and next step. An identical retry returns the original selection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [positions]
+              properties:
+                positions:
+                  type: array
+                  minItems: 3
+                  maxItems: 3
+                  uniqueItems: true
+                  items: {type: integer, minimum: 1, maximum: 78}
+            example: {positions: [42, 5, 17]}
+      responses:
+        '200':
+          $ref: '#/components/responses/ThreeCardDrawOk'
+        '400':
+          description: Invalid selection payload or positions
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiProblem'
+                  - properties:
+                      code: {const: INVALID_SPREAD_POSITIONS}
+                      status: {const: 400}
+        '404':
+          $ref: '#/components/responses/TarotDrawSessionMissing'
+        '409':
+          description: The session has a different confirmed selection or order
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiProblem'
+                  - properties:
+                      code: {const: DRAW_ALREADY_SELECTED}
+                      status: {const: 409}
+  /api/v1/three-card-readings:
+    post:
+      operationId: createThreeCardReading
+      summary: Create or replay a three-card spread reading
+      description: >
+        Uses a confirmed three-card session and active published knowledge. An identical request ID
+        and input replay the stored snapshot until the associated draw expires.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReadingRequest'}
+      responses:
+        '200':
+          $ref: '#/components/responses/ThreeCardReadingOk'
+        '400':
+          description: Invalid reading input
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '404':
+          description: Three-card draw session unknown or expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '409':
+          description: Selection required or request ID used with different input
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '503':
+          description: No active or verifiable published knowledge
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+  /api/v1/three-card-readings/{readingId}:
+    get:
+      operationId: getThreeCardReadingSnapshot
+      summary: Retrieve the stored three-card reading without recalculating it
+      parameters:
+        - name: readingId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          $ref: '#/components/responses/ThreeCardReadingOk'
+        '400':
+          description: Invalid reading ID
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+        '404':
+          description: Three-card reading not present or expired
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ReadingProblem'}
+
 components:
   parameters:
     TarotDrawSessionId:
@@ -596,6 +728,22 @@ components:
               - properties:
                   code: {const: DRAW_SESSION_NOT_FOUND}
                   status: {const: 404}
+    ThreeCardDrawOk:
+      description: Current three-card draw state
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ThreeCardDrawSession'}
+    ThreeCardReadingOk:
+      description: Three-card spread snapshot with symbolic evidence and computed facts
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ThreeCardReadingSnapshot'}
   schemas:
     SkyBody:
       type: string
@@ -1267,6 +1415,39 @@ components:
           $ref: '#/components/schemas/TarotMeaning/properties/cardId'
         orientation:
           $ref: '#/components/schemas/TarotMeaning/properties/orientation'
+    ThreeCardDrawSession:
+      type: object
+      additionalProperties: false
+      required: [sessionId, deckVersion, expiresAt, positionCount, spread, state, selections]
+      properties:
+        sessionId: {$ref: '#/components/schemas/TarotDrawSession/properties/sessionId'}
+        deckVersion: {$ref: '#/components/schemas/TarotDrawSession/properties/deckVersion'}
+        expiresAt: {$ref: '#/components/schemas/TarotDrawSession/properties/expiresAt'}
+        positionCount: {$ref: '#/components/schemas/TarotDrawSession/properties/positionCount'}
+        spread: {type: string, const: PAST_PRESENT_NEXT_STEP}
+        state: {$ref: '#/components/schemas/TarotDrawSession/properties/state'}
+        selections:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [spreadPosition, card]
+            properties:
+              spreadPosition: {$ref: '#/components/schemas/ThreeCardSpreadPosition'}
+              card: {$ref: '#/components/schemas/TarotDrawSelection'}
+      if:
+        properties:
+          state: {const: OPEN}
+      then:
+        properties:
+          selections: {maxItems: 0}
+      else:
+        properties:
+          selections: {minItems: 3, maxItems: 3}
+    ThreeCardSpreadPosition:
+      type: string
+      enum: [PAST, PRESENT, NEXT_STEP]
     ReadingRequest:
       type: object
       additionalProperties: false
@@ -1371,6 +1552,52 @@ components:
               factIds:
                 type: array
                 items: {type: string}
+    ThreeCardReadingSnapshot:
+      type: object
+      additionalProperties: false
+      required: [readingId, expiresAt, referenceAt, topic, topicOrigin, birthTimePrecision, purpose, spread,
+        versions, moon, transits, cards, astrology, sources, limitations, reflection]
+      properties:
+        readingId: {$ref: '#/components/schemas/ReadingSnapshot/properties/readingId'}
+        expiresAt: {$ref: '#/components/schemas/ReadingSnapshot/properties/expiresAt'}
+        referenceAt: {$ref: '#/components/schemas/ReadingSnapshot/properties/referenceAt'}
+        topic: {$ref: '#/components/schemas/ReadingTopic'}
+        topicOrigin: {$ref: '#/components/schemas/ReadingSnapshot/properties/topicOrigin'}
+        birthTimePrecision: {$ref: '#/components/schemas/ReadingSnapshot/properties/birthTimePrecision'}
+        purpose: {$ref: '#/components/schemas/ReadingSnapshot/properties/purpose'}
+        spread: {$ref: '#/components/schemas/ThreeCardDrawSession/properties/spread'}
+        versions: {$ref: '#/components/schemas/ReadingVersions'}
+        moon: {$ref: '#/components/schemas/ReadingMoonFact'}
+        transits: {$ref: '#/components/schemas/ReadingSnapshot/properties/transits'}
+        cards:
+          type: array
+          minItems: 3
+          maxItems: 3
+          description: Ordered as past, present, and next step.
+          items: {$ref: '#/components/schemas/SpreadCardReading'}
+        astrology:
+          type: array
+          maxItems: 3
+          items: {$ref: '#/components/schemas/ReadingEvidence'}
+        sources: {$ref: '#/components/schemas/ReadingSnapshot/properties/sources'}
+        limitations: {$ref: '#/components/schemas/ReadingSnapshot/properties/limitations'}
+        reflection: {$ref: '#/components/schemas/ReadingSnapshot/properties/blocks/items'}
+    SpreadCardReading:
+      type: object
+      additionalProperties: false
+      required: [spreadPosition, card, interpretation, reflection, limitations]
+      properties:
+        spreadPosition: {$ref: '#/components/schemas/ThreeCardSpreadPosition'}
+        card: {$ref: '#/components/schemas/TarotDrawSelection'}
+        interpretation:
+          oneOf:
+            - $ref: '#/components/schemas/ReadingEvidence'
+            - type: 'null'
+          description: Published evidence for this card and orientation, when applicable to the topic.
+        reflection:
+          type: string
+          description: The reflection prompt belonging to this spread position.
+        limitations: {$ref: '#/components/schemas/ReadingSnapshot/properties/limitations'}
     ReadingVersions:
       type: object
       required: [deck, knowledge, knowledgeSha256, ephemerisEngine, ephemeris, coordinateFrame, timeConvention,

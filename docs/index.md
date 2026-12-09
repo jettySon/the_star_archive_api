@@ -13,6 +13,7 @@
 11. [지식 릴리스 조회](decisions/0006-knowledge-release-read.md)
 12. [1장 타로 선택](decisions/0007-one-card-draw.md)
 13. [자체 리딩 엔진](decisions/0008-reading-engine.md)
-14. [작업 계획 양식](exec-plans/TEMPLATE.md)
+14. [3장 타로 선택과 리딩](decisions/0009-three-card-reading.md)
+15. [작업 계획 양식](exec-plans/TEMPLATE.md)
 
 개발 현황, 작업 기록, 비공개 설계 링크는 Git에서 제외되는 `.local/`에 모읍니다. 새 실행 계획에는 작업 계획 양식을 사용합니다.

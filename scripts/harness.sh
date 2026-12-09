@@ -116,6 +116,16 @@ smoke() (
   curl -sS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/readings" \
     -H "Content-Type: application/json" --data "$reading_body" --output "$smoke_dir/reading.json" \
     --write-out "%{http_code}" > "$smoke_dir/reading-status.txt"
+  curl -fsS --connect-timeout 1 --max-time 3 -X POST "http://127.0.0.1:$local_port/api/v1/three-card-draw-sessions" > "$smoke_dir/spread-open.json"
+  spread_id="$(python3 -c 'import json, sys, uuid; print(uuid.UUID(json.load(open(sys.argv[1]))["sessionId"]))' "$smoke_dir/spread-open.json")"
+  spread_url="http://127.0.0.1:$local_port/api/v1/three-card-draw-sessions/$spread_id"
+  curl -fsS --connect-timeout 1 --max-time 3 -X PUT "$spread_url/selection" \
+    -H 'Content-Type: application/json' --data '{"positions":[42,5,17]}' > "$smoke_dir/spread-selected.json"
+  curl -fsS --connect-timeout 1 --max-time 3 "$spread_url" > "$smoke_dir/spread-read.json"
+  spread_body="$(python3 -c 'import json, sys, uuid; print(json.dumps(dict(requestId=str(uuid.uuid4()), drawSessionId=sys.argv[1], at="2024-04-08T18:00:00Z")))' "$spread_id")"
+  curl -sS --connect-timeout 1 --max-time 3 "http://127.0.0.1:$local_port/api/v1/three-card-readings" \
+    -H "Content-Type: application/json" --data "$spread_body" --output "$smoke_dir/spread-reading.json" \
+    --write-out "%{http_code}" > "$smoke_dir/spread-reading-status.txt"
   python3 - "$smoke_dir" <<'PY'
 import datetime
 import json
@@ -139,6 +149,11 @@ draw_selected = json.loads((folder / 'draw-selected.json').read_text())
 draw_read = json.loads((folder / 'draw-read.json').read_text())
 reading = json.loads((folder / 'reading.json').read_text())
 reading_status = (folder / 'reading-status.txt').read_text()
+spread_open = json.loads((folder / 'spread-open.json').read_text())
+spread_selected = json.loads((folder / 'spread-selected.json').read_text())
+spread_read = json.loads((folder / 'spread-read.json').read_text())
+spread_reading = json.loads((folder / 'spread-reading.json').read_text())
+spread_reading_status = (folder / 'spread-reading-status.txt').read_text()
 expected = {
     'astronomy': 'PILOT_AVAILABLE', 'knowledge': 'NOT_LOADED',
     'reading': 'AWAITING_PUBLISHED_KNOWLEDGE', 'externalGenerativeAi': 'DISABLED',
@@ -210,6 +225,22 @@ if (
     raise SystemExit('패키징한 API의 타로 선택 응답이 일치하지 않습니다.')
 if reading_status != '503' or reading.get('code') != 'NO_PUBLISHED_KNOWLEDGE':
     raise SystemExit('패키징한 API의 리딩 발행 대기 응답이 일치하지 않습니다.')
+selections = spread_selected.get('selections', [])
+if (
+    spread_open.get('state') != 'OPEN'
+    or spread_open.get('positionCount') != 78
+    or spread_open.get('selections') != []
+    or 'layout' in spread_open
+    or spread_selected.get('state') != 'SELECTED'
+    or spread_selected.get('spread') != 'PAST_PRESENT_NEXT_STEP'
+    or [item.get('spreadPosition') for item in selections] != ['PAST', 'PRESENT', 'NEXT_STEP']
+    or [item['card']['position'] for item in selections] != [42, 5, 17]
+    or len({item['card']['cardId'] for item in selections}) != 3
+    or spread_selected != spread_read
+):
+    raise SystemExit('패키징한 API의 3장 타로 선택 응답이 일치하지 않습니다.')
+if spread_reading_status != '503' or spread_reading.get('code') != 'NO_PUBLISHED_KNOWLEDGE':
+    raise SystemExit('패키징한 API의 3장 리딩 발행 대기 응답이 일치하지 않습니다.')
 report = {
     'checkedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
     'result': 'PASS', 'scope': 'PACKAGED_STANDALONE_HTTP_ONLY',
@@ -217,7 +248,7 @@ report = {
     'moonPhase': moon, 'moonCalendar': moon_calendar, 'zodiacIngresses': zodiac, 'retrogrades': retrogrades,
     'transits': transits, 'knowledge': knowledge,
     'tarotDraw': draw_selected,
-    'reading': reading,
+    'reading': reading, 'threeCardDraw': spread_selected, 'threeCardReading': spread_reading,
 }
 Path('harness/reports/smoke.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 print('Packaged HTTP smoke: PASS')

@@ -2,7 +2,9 @@ package dev.stararchive.api.adapter.draw;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.stararchive.api.application.draw.TarotDrawService;
+import dev.stararchive.api.application.draw.ThreeCardDrawService;
 import dev.stararchive.api.application.port.TarotDrawSessionStore;
+import dev.stararchive.api.application.port.ThreeCardDrawStore;
 import dev.stararchive.api.domain.TarotDeck;
 import java.io.IOException;
 import java.security.SecureRandom;
@@ -28,10 +30,31 @@ class TarotDrawConfiguration {
     }
 
     @Bean
-    TarotDrawService tarotDrawService(ObjectMapper mapper, TarotDrawSessionStore sessions) throws IOException {
+    @Profile("!mysql")
+    ThreeCardDrawStore inMemoryThreeCardDrawStore() {
+        return new InMemoryThreeCardDrawStore();
+    }
+
+    @Bean
+    @Profile("mysql")
+    ThreeCardDrawStore jdbcThreeCardDrawStore(JdbcClient jdbc, ObjectMapper mapper) {
+        return new JdbcThreeCardDrawStore(jdbc, mapper);
+    }
+
+    @Bean
+    TarotDeck tarotDeck(ObjectMapper mapper) throws IOException {
         try (var stream = new ClassPathResource("tarot/star-archive-1.json").getInputStream()) {
-            var deck = mapper.readValue(stream, TarotDeck.class);
-            return new TarotDrawService(deck, Clock.systemUTC(), new SecureRandom(), sessions);
+            return mapper.readValue(stream, TarotDeck.class);
         }
+    }
+
+    @Bean
+    TarotDrawService tarotDrawService(TarotDeck deck, TarotDrawSessionStore sessions) {
+        return new TarotDrawService(deck, Clock.systemUTC(), new SecureRandom(), sessions);
+    }
+
+    @Bean
+    ThreeCardDrawService threeCardDrawService(TarotDeck deck, ThreeCardDrawStore sessions) {
+        return new ThreeCardDrawService(deck, Clock.systemUTC(), new SecureRandom(), sessions);
     }
 }

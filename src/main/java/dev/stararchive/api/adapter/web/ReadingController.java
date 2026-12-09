@@ -10,6 +10,8 @@ import dev.stararchive.api.application.reading.ReadingService;
 import dev.stararchive.api.application.reading.ReadingService.Rejection;
 import dev.stararchive.api.application.reading.ReadingSnapshot;
 import dev.stararchive.api.application.reading.ReadingTopic;
+import dev.stararchive.api.application.reading.ThreeCardReadingService;
+import dev.stararchive.api.application.reading.ThreeCardReadingSnapshot;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -28,19 +30,40 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/readings")
+@RequestMapping("/api/v1")
 public final class ReadingController {
     private static final Set<String> FIELDS = Set.of("requestId", "drawSessionId", "at", "question", "topic", "birth");
     private static final Set<String> BIRTH_FIELDS = Set.of("birthDate", "birthTime", "timeZone", "utcOffset");
     private static final int MAX_QUESTION_CHARACTERS = 500;
     private final ReadingService readings;
+    private final ThreeCardReadingService spreadReadings;
 
-    public ReadingController(ReadingService readings) {
+    public ReadingController(ReadingService readings, ThreeCardReadingService spreadReadings) {
         this.readings = readings;
+        this.spreadReadings = spreadReadings;
     }
 
-    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = "/readings", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ReadingSnapshot> create(@RequestBody JsonNode body) {
+        return success(readings.create(request(body)));
+    }
+
+    @GetMapping("/readings/{readingId}")
+    public ResponseEntity<ReadingSnapshot> read(@PathVariable String readingId) {
+        return success(readings.read(uuid(readingId, "INVALID_READING_ID")));
+    }
+
+    @PostMapping(path = "/three-card-readings", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ThreeCardReadingSnapshot> createSpread(@RequestBody JsonNode body) {
+        return success(spreadReadings.create(request(body)));
+    }
+
+    @GetMapping("/three-card-readings/{readingId}")
+    public ResponseEntity<ThreeCardReadingSnapshot> readSpread(@PathVariable String readingId) {
+        return success(spreadReadings.read(uuid(readingId, "INVALID_READING_ID")));
+    }
+
+    private static ReadingRequest request(JsonNode body) {
         RequestJson.requireFields(body, FIELDS);
         var requestId = uuid(body.path("requestId").textValue(), "INVALID_READING_ID");
         var drawSessionId = uuid(body.path("drawSessionId").textValue(), "INVALID_DRAW_SESSION_ID");
@@ -48,13 +71,8 @@ public final class ReadingController {
                 () -> new RequestProblem("INVALID_TIMESTAMP", ApiTimestamp.INPUT_DESCRIPTION));
         var birthField = body.path("birth");
         var birth = RequestJson.absent(birthField) ? null : RequestJson.birthInput(birthField, BIRTH_FIELDS);
-        return success(readings.create(new ReadingRequest(requestId, drawSessionId, at,
-                question(body.path("question")), topic(body.path("topic")), birth)));
-    }
-
-    @GetMapping("/{readingId}")
-    public ResponseEntity<ReadingSnapshot> read(@PathVariable String readingId) {
-        return success(readings.read(uuid(readingId, "INVALID_READING_ID")));
+        return new ReadingRequest(requestId, drawSessionId, at,
+                question(body.path("question")), topic(body.path("topic")), birth);
     }
 
     private static String question(JsonNode field) {
@@ -132,7 +150,7 @@ public final class ReadingController {
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Provide a valid JSON object.");
     }
 
-    private static ResponseEntity<ReadingSnapshot> success(ReadingSnapshot snapshot) {
+    private static <T> ResponseEntity<T> success(T snapshot) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(snapshot);
     }
 
