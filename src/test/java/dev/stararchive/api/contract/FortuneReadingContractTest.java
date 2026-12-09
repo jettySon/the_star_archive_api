@@ -1,0 +1,369 @@
+package dev.stararchive.api.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.stararchive.api.application.port.EphemerisPort;
+import dev.stararchive.api.application.port.FortuneDrawStore;
+import dev.stararchive.api.application.port.KnowledgeReleasePort;
+import dev.stararchive.api.application.port.KnowledgeReleasePort.PublishedRelease;
+import dev.stararchive.api.domain.CelestialPosition.Body;
+import dev.stararchive.api.domain.FortuneDrawSession;
+import dev.stararchive.api.domain.FortuneType;
+import dev.stararchive.api.domain.KnowledgeContent;
+import dev.stararchive.api.domain.KnowledgeContent.AstrologyRule;
+import dev.stararchive.api.domain.KnowledgeContent.Citation;
+import dev.stararchive.api.domain.KnowledgeContent.Situation;
+import dev.stararchive.api.domain.KnowledgeContent.SituationMeaning;
+import dev.stararchive.api.domain.KnowledgeContent.SituationPolicy;
+import dev.stararchive.api.domain.KnowledgeContent.Source;
+import dev.stararchive.api.domain.KnowledgeContent.TarotMeaning;
+import dev.stararchive.api.domain.TarotDeck;
+import dev.stararchive.api.domain.TarotDrawSession.Card;
+import dev.stararchive.api.domain.TarotOrientation;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.StreamSupport;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.ActiveProfiles;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("harness")
+class FortuneReadingContractTest {
+    private static final String DRAW = "/api/v1/fortune-draw-sessions";
+    private static final String READ = "/api/v1/fortune-readings";
+    private static final String SAMPLE_AT = "2024-04-08T18:21:00Z";
+    private static final List<Integer> ORDER = List.of(5, 3, 2, 4, 1);
+
+    @Autowired
+    private TestRestTemplate http;
+    @Autowired
+    private FortuneDrawStore sessions;
+    @Autowired
+    private TarotDeck deck;
+    @Autowired
+    private EphemerisPort ephemeris;
+    @Autowired
+    private ObjectMapper json;
+
+    @ParameterizedTest
+    @EnumSource(FortuneType.class)
+    void validatesOrderedDistinctSelectionsAndProducesStructuredSnapshots(FortuneType type) {
+        String id = open(type);
+        var path = DRAW + "/" + id;
+        var open = ok(http.getForEntity(path, JsonNode.class));
+        var positions = ORDER.subList(0, type.roles().size());
+        var roles = type.roles().stream().map(Enum::name).toList();
+        assertThat(open.path("roles")).extracting(JsonNode::asText).containsExactlyElementsOf(roles);
+        assertThat(open.path("state").asText()).isEqualTo("OPEN");
+        assertThat(open.has("layout")).isFalse();
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        problem(post(request), HttpStatus.CONFLICT, "DRAW_SELECTION_REQUIRED");
+        var wrongCount = type == FortuneType.DAILY ? List.of(1, 2) : List.of(1);
+        problem(choose(id, wrongCount), HttpStatus.BAD_REQUEST, "INVALID_SPREAD_POSITIONS");
+        var invalid = type == FortuneType.DAILY ? List.of(79) : java.util.Collections.nCopies(positions.size(), 3);
+        problem(choose(id, invalid), HttpStatus.BAD_REQUEST, "INVALID_SPREAD_POSITIONS");
+
+        var selection = ok(choose(id, positions));
+        assertThat(selection.path("state").asText()).isEqualTo("SELECTED");
+        assertThat(selection.path("selections")).extracting(card -> card.path("card").path("position").asInt())
+                .containsExactlyElementsOf(positions);
+        assertThat(selection.path("selections")).extracting(card -> card.path("card").path("cardId").asText())
+                .doesNotHaveDuplicates();
+        assertThat(ok(choose(id, positions))).isEqualTo(selection);
+        assertThat(ok(http.getForEntity(path, JsonNode.class))).isEqualTo(selection);
+        var changed = type == FortuneType.DAILY ? List.of(6) : positions.reversed();
+        problem(choose(id, changed), HttpStatus.CONFLICT, "DRAW_ALREADY_SELECTED");
+
+        var reading = ok(post(request));
+        assertThat(reading.path("cards")).extracting(card -> card.path("role").asText())
+                .containsExactlyElementsOf(roles);
+        for (int index = 0; index < roles.size(); index++) {
+            var card = reading.path("cards").get(index);
+            assertThat(card.path("card")).isEqualTo(selection.path("selections").get(index).path("card"));
+            assertThat(card.path("symbolism").asText()).isNotBlank();
+            assertThat(card.path("roleMeaning").asText()).contains(". ");
+            assertThat(card.path("lifeExample").asText()).contains(". ");
+            assertThat(card.path("celestialConnections")).isNotEmpty();
+        }
+        assertThat(reading.path("celestial").path("natal")).hasSize(1);
+        assertThat(reading.path("celestial").hasNonNull("dailyNatalMoonAspect")).isFalse();
+        assertThat(reading.path("limitations")).extracting(JsonNode::asText).contains("BIRTH_TIME_NOT_PROVIDED");
+        assertThat(reading.path("reflections")).hasSize(roles.size());
+        assertThat(reading.path("sources")).hasSize(1);
+        assertThat(reading.path("versions").path("knowledge").asText()).isEqualTo("synthetic-fortune-v1");
+        assertThat(ok(post(request))).isEqualTo(reading);
+        var get = READ + "/" + request.get("requestId");
+        assertThat(ok(http.getForEntity(get, JsonNode.class))).isEqualTo(reading);
+        request.put("topic", "CAREER");
+        problem(post(request), HttpStatus.CONFLICT, "READING_REQUEST_CONFLICT");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = FortuneType.class, names = {"NEW_YEAR_2027", "LIFE_OVERVIEW"})
+    void natalOnlyBodyStaysTheSameEvenOutsideEphemerisCoverage(FortuneType type) {
+        String id = open(type);
+        ok(choose(id, ORDER.subList(0, type.roles().size())));
+        var natal = Map.of("sunSign", "VIRGO", "moonSign", "CANCER");
+        var first = ok(post(request(id, SAMPLE_AT, natal)));
+        var second = ok(post(request(id, "2080-01-01T12:00:00Z", natal)));
+        for (String field : List.of("period", "summary", "cards", "synthesis", "reflections", "celestial",
+                "evidence", "versions")) {
+            assertThat(first.get(field)).as(field).isEqualTo(second.get(field));
+        }
+        assertThat(first.path("period").hasNonNull("referenceAt")).isFalse();
+        assertThat(first.path("celestial").hasNonNull("dailyMoon")).isFalse();
+        assertThat(first.path("celestial").hasNonNull("dailyNatalMoonAspect")).isFalse();
+        assertThat(first.path("celestial").path("natal")).hasSize(2);
+        assertThat(first.path("evidence")).extracting(item -> item.path("id").asText())
+                .contains("ASTROLOGY:fixture-virgo", "LOCAL:NATAL_MOON.CANCER")
+                .noneMatch(idValue -> idValue.contains("LUNAR_PHASE") || idValue.contains("MOON_ASPECT"));
+        if (type == FortuneType.NEW_YEAR_2027) {
+            assertThat(first.path("period").path("startDate").asText()).isEqualTo("2027-01-01");
+            assertThat(first.path("period").path("endDate").asText()).isEqualTo("2027-12-31");
+        } else {
+            assertThat(first.path("cards").get(1).path("roleMeaning").asText()).contains("지금의 삶");
+            assertThat(first.path("period").hasNonNull("startDate")).isFalse();
+        }
+    }
+
+    @Test
+    void dailyUsesReferencePhaseKstBoundaryAndNatalMoonAspect() {
+        String id = open(FortuneType.DAILY);
+        ok(choose(id, List.of(5)));
+        double longitude = ephemeris.positionsAt(Instant.parse(SAMPLE_AT), Set.of(Body.MOON)).getFirst().longitudeDeg();
+        var reading = ok(post(request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO", "moonLongitudeDeg", longitude))));
+        var period = reading.path("period");
+        assertThat(period.path("startDate").asText()).isEqualTo("2024-04-09");
+        assertThat(period.path("timeZone").asText()).isEqualTo("Asia/Seoul");
+        assertThat(reading.path("celestial").path("dailyMoon").path("phase").asText()).isEqualTo("NEW_MOON");
+        assertThat(reading.path("celestial").path("dailyNatalMoonAspect").path("aspect").asText()).isEqualTo("CONJUNCTION");
+        assertThat(reading.path("evidence")).extracting(rule -> rule.path("id").asText())
+                .contains("ASTROLOGY:fixture-new-moon", "ASTROLOGY:fixture-moon-conjunction");
+        assertThat(reading.path("synthesis").path("text").asText()).contains("삭");
+        var earlier = ok(post(request(id, "2024-04-08T14:59:59Z", Map.of("sunSign", "VIRGO"))));
+        assertThat(earlier.path("period").path("startDate").asText()).isEqualTo("2024-04-08");
+        var later = ok(post(request(id, "2024-04-23T23:49:00Z", Map.of("sunSign", "VIRGO"))));
+        assertThat(later.path("celestial").path("dailyMoon").path("phase").asText()).isEqualTo("FULL_MOON");
+        assertThat(later.path("synthesis").path("text").asText()).contains("보름달");
+        assertThat(later.path("evidence")).extracting(rule -> rule.path("id").asText())
+                .contains("LOCAL:LUNAR_PHASE:FULL_MOON").doesNotContain("ASTROLOGY:fixture-moon-conjunction");
+        problem(post(request(id, "2080-01-01T12:00:00Z", Map.of("sunSign", "VIRGO"))),
+                HttpStatus.BAD_REQUEST, "READING_OUTSIDE_EPHEMERIS_COVERAGE");
+        var noAt = request(id, null, Map.of("sunSign", "VIRGO"));
+        var current = ok(post(noAt));
+        assertThat(current.path("period").hasNonNull("referenceAt")).isTrue();
+        assertThat(ok(post(noAt))).isEqualTo(current);
+    }
+
+    @Test
+    void rejectsRawFieldsAndExcessNatalPrecisionWithoutEchoingInput() {
+        String id = open(FortuneType.DAILY);
+        ok(choose(id, List.of(5)));
+        var rawQuestion = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        rawQuestion.put("question", "SYNTHETIC_PRIVATE_MARKER");
+        var rejected = post(rawQuestion);
+        problem(rejected, HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
+        assertThat(rejected.getBody().toString()).doesNotContain("SYNTHETIC_PRIVATE_MARKER", "question");
+        var rawBirth = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO", "birthPlace", "SYNTHETIC_PLACE"));
+        problem(post(rawBirth), HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
+        var query = http.postForEntity(READ + "?question=SYNTHETIC_QUERY",
+                request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO")), JsonNode.class);
+        problem(query, HttpStatus.BAD_REQUEST, "INVALID_REQUEST");
+        assertThat(query.getBody().toString()).doesNotContain("SYNTHETIC_QUERY");
+        for (var natal : List.of(Map.of("sunSign", "VIRGO", "moonSign", "CANCER"),
+                Map.of("sunSign", "VIRGO", "moonLongitudeDeg", 360),
+                Map.of("sunSign", "VIRGO", "moonLongitudeDeg", "20"))) {
+            problem(post(request(id, SAMPLE_AT, natal)), HttpStatus.BAD_REQUEST, "INVALID_NATAL_EVIDENCE");
+        }
+        String annual = open(FortuneType.NEW_YEAR_2027);
+        ok(choose(annual, List.of(1, 2, 3)));
+        problem(post(request(annual, SAMPLE_AT, Map.of("sunSign", "VIRGO", "moonLongitudeDeg", 20))),
+                HttpStatus.BAD_REQUEST, "INVALID_NATAL_EVIDENCE");
+    }
+
+    @Test
+    void usesTheSameCardDifferentlyByRoleAndExportsActualVirtualExamples() throws Exception {
+        var samples = new EnumMap<FortuneType, JsonNode>(FortuneType.class);
+        for (var type : FortuneType.values()) {
+            int sequence = type.ordinal() + 1;
+            UUID id = UUID.fromString("00000000-0000-4000-8000-00000000000" + sequence);
+            var at = Instant.now();
+            var layout = deck.cardIds().stream().map(card -> new Card(card,
+                    card.equals("MA01") ? TarotOrientation.REVERSED : TarotOrientation.UPRIGHT)).toList();
+            sessions.create(new FortuneDrawSession(id, type, deck.version(), at.plusSeconds(1800), layout, List.of()), at);
+            var positions = ORDER.subList(0, type.roles().size());
+            ok(choose(id.toString(), positions));
+            var natal = switch (type) {
+                case DAILY -> Map.of("sunSign", "VIRGO", "moonLongitudeDeg", 19.0);
+                case NEW_YEAR_2027 -> Map.of("sunSign", "VIRGO", "moonSign", "CANCER");
+                case LIFE_OVERVIEW -> Map.of("sunSign", "VIRGO");
+            };
+            var payload = request(id.toString(), SAMPLE_AT, natal);
+            payload.put("requestId", "00000000-0000-4000-8000-00000000001" + sequence);
+            var snapshot = ok(post(payload));
+            samples.put(type, snapshot);
+            verifyReferences(snapshot);
+            String directory = System.getProperty("stararchive.fortune.examples");
+            if (directory != null) {
+                var path = Files.createDirectories(Path.of(directory)).resolve(type.name() + ".json");
+                json.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), Map.of(
+                        "createDraw", Map.of("fortuneType", type), "select", Map.of("positions", positions),
+                        "createReading", payload, "readingResponse", snapshot));
+            }
+        }
+        var firstCards = samples.values().stream().map(sample -> sample.path("cards").get(0)).toList();
+        assertThat(firstCards).extracting(card -> card.path("card")).containsOnly(firstCards.getFirst().path("card"));
+        assertThat(firstCards).extracting(card -> card.path("symbolism")).containsOnly(firstCards.getFirst().path("symbolism"));
+        assertThat(firstCards).extracting(card -> card.path("roleMeaning")).doesNotHaveDuplicates();
+        assertThat(samples.get(FortuneType.NEW_YEAR_2027).path("synthesis").path("text").asText()).contains("긴장");
+        assertThat(samples.get(FortuneType.LIFE_OVERVIEW).path("cards").get(2).path("card").path("orientation").asText())
+                .isEqualTo("REVERSED");
+    }
+
+    @Test
+    void preservesPublishedSituationPolicies() {
+        String id = open(FortuneType.DAILY);
+        ok(choose(id, List.of(1)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "CAREER");
+        var card = ok(post(request)).path("cards").get(0);
+        assertThat(card.path("lifeExample").asText()).contains("업무 요청");
+        assertThat(card.path("symbolism").asText()).doesNotContain("업무 요청");
+        request.put("requestId", UUID.randomUUID());
+        request.put("topic", "MONEY");
+        assertThat(ok(post(request)).path("limitations")).extracting(JsonNode::asText)
+                .contains("TAROT_GENERAL_FALLBACK");
+        request.put("requestId", UUID.randomUUID());
+        request.put("topic", "RECONNECTION");
+        var unsupported = ok(post(request));
+        assertThat(unsupported.path("limitations")).extracting(JsonNode::asText).contains("TAROT_SITUATION_UNSUPPORTED");
+        assertThat(unsupported.path("synthesis").path("evidenceIds")).hasSize(1);
+        assertThat(unsupported.path("cards").get(0).path("evidenceIds")).isEmpty();
+    }
+
+    private static void verifyReferences(JsonNode snapshot) {
+        var evidence = StreamSupport.stream(snapshot.path("evidence").spliterator(), false)
+                .map(item -> item.path("id").asText()).toList();
+        for (String field : List.of("summary", "synthesis")) {
+            assertThat(snapshot.path(field).path("evidenceIds")).extracting(JsonNode::asText)
+                    .isSubsetOf(evidence);
+        }
+        for (var card : snapshot.path("cards")) {
+            assertThat(card.path("evidenceIds")).extracting(JsonNode::asText).isSubsetOf(evidence);
+            for (var connection : card.path("celestialConnections")) {
+                assertThat(connection.path("evidenceIds")).extracting(JsonNode::asText).isSubsetOf(evidence);
+            }
+        }
+    }
+
+    private String open(FortuneType type) {
+        var response = http.postForEntity(DRAW, Map.of("fortuneType", type), JsonNode.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        return response.getBody().path("sessionId").asText();
+    }
+
+    private ResponseEntity<JsonNode> choose(String id, List<Integer> positions) {
+        return http.exchange(DRAW + "/" + id + "/selection", HttpMethod.PUT,
+                new HttpEntity<>(Map.of("positions", positions)), JsonNode.class);
+    }
+
+    private static Map<String, Object> request(String id, String at, Map<String, ?> natal) {
+        var request = new HashMap<String, Object>();
+        request.put("requestId", UUID.randomUUID());
+        request.put("drawSessionId", id);
+        request.put("natal", natal);
+        if (at != null) {
+            request.put("at", at);
+        }
+        return request;
+    }
+
+    private ResponseEntity<JsonNode> post(Map<String, Object> payload) {
+        return http.postForEntity(READ, payload, JsonNode.class);
+    }
+
+    private static JsonNode ok(ResponseEntity<JsonNode> response) {
+        assertThat(response.getStatusCode()).as("%s", response.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        return response.getBody();
+    }
+
+    private static void problem(ResponseEntity<JsonNode> response, HttpStatus status, String code) {
+        assertThat(response.getStatusCode()).isEqualTo(status);
+        assertThat(response.getBody().path("code").asText()).isEqualTo(code);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FortuneFixture {
+        @Bean
+        @Primary
+        KnowledgeReleasePort fortuneTestKnowledge(TarotDeck deck) {
+            var source = new Source("fortune-fixture", "하네스", "운세 API 가상 지식", "fixture 1",
+                    URI.create("https://example.invalid/fortune-fixture"));
+            var citations = List.of(new Citation(source.id(), "가상 카드와 천체 규칙"));
+            var cards = deck.cardIds().stream().flatMap(card -> Arrays.stream(TarotOrientation.values())
+                    .map(orientation -> meaning(card, orientation, citations))).toList();
+            var rules = List.of(
+                    new AstrologyRule("fixture-virgo", "NATAL_SUN.VIRGO", "무엇을 관찰했고 무엇을 추측했는지 나누어 적어 보세요.",
+                            List.of("관찰"), citations),
+                    new AstrologyRule("fixture-new-moon", "LUNAR_PHASE.NEW_MOON", "부담 없이 한 번 시도할 일을 하나 정해 보세요.",
+                            List.of("실행"), citations),
+                    new AstrologyRule("fixture-moon-conjunction", "ASPECT.CONJUNCTION",
+                            "오늘 느낀 요구와 평소 익숙한 대응이 만난 순간을 돌아보세요.", List.of("관찰"), citations));
+            var release = new PublishedRelease("synthetic-fortune-v1", "f".repeat(64),
+                    new KnowledgeContent(List.of(source), cards, rules));
+            return () -> Optional.of(release);
+        }
+
+        private static TarotMeaning meaning(String card, TarotOrientation orientation, List<Citation> citations) {
+            var situations = new EnumMap<Situation, SituationMeaning>(Situation.class);
+            for (var situation : Situation.values()) {
+                situations.put(situation, new SituationMeaning(SituationPolicy.GENERAL_FALLBACK, null));
+            }
+            situations.put(Situation.CAREER, new SituationMeaning(SituationPolicy.SPECIFIC,
+                    "새 업무 요청을 받았다면 마감과 완료 조건을 먼저 확인해 보세요."));
+            situations.put(Situation.RECONNECTION, new SituationMeaning(SituationPolicy.UNSUPPORTED, null));
+            var tags = switch (card) {
+                case "MA04" -> List.of("실행", "관찰");
+                case "MA02" -> List.of("보류", "관찰");
+                case "MA01" -> orientation == TarotOrientation.REVERSED ? List.of("도구", "확인") : List.of("도구");
+                case "MA03" -> List.of("돌봄");
+                default -> List.of("준비");
+            };
+            var text = switch (card) {
+                case "MA04" -> "왕좌의 인물은 계획을 받쳐 주는 질서와 책임을 떠올리게 해요.";
+                case "MA02" -> "기둥 사이에 앉은 인물은 판단을 서두르기 전에 더 살펴볼 여지를 보여 줘요.";
+                case "MA01" -> orientation == TarotOrientation.REVERSED
+                        ? "탁자 위의 여러 도구는 손에 쥔 자원과 아직 써 보지 않은 자원을 돌아보게 해요."
+                        : "탁자 위의 도구는 이미 가진 자원으로 첫 시도를 준비하는 모습을 떠올리게 해요.";
+                case "MA03" -> "풍성한 정원은 돌보는 일에 들인 시간과 여유를 떠올리게 해요.";
+                default -> "첫걸음 앞에 선 인물은 움직이기 전에 챙길 준비를 떠올리게 해요.";
+            };
+            return new TarotMeaning(card, orientation, text, tags, citations, situations);
+        }
+    }
+}

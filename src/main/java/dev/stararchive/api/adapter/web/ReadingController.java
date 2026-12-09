@@ -85,7 +85,7 @@ public final class ReadingController {
         return field.textValue().strip();
     }
 
-    private static ReadingTopic topic(JsonNode field) {
+    static ReadingTopic topic(JsonNode field) {
         if (RequestJson.absent(field)) {
             return null;
         }
@@ -99,7 +99,7 @@ public final class ReadingController {
         throw new RequestProblem("INVALID_TOPIC", "Use a supported reading topic.");
     }
 
-    private static UUID uuid(String value, String error) {
+    static UUID uuid(String value, String error) {
         if (value != null && value.length() == 36) {
             try {
                 return UUID.fromString(value);
@@ -112,6 +112,10 @@ public final class ReadingController {
 
     @ExceptionHandler(Rejection.class)
     public ResponseEntity<ProblemDetail> engineRejected(Rejection exception) {
+        return readingProblem(exception);
+    }
+
+    static ResponseEntity<ProblemDetail> readingProblem(Rejection exception) {
         return switch (exception.failure()) {
             case READING_NOT_FOUND -> error(HttpStatus.NOT_FOUND, "READING_NOT_FOUND", "No active reading was found.");
             case DRAW_SESSION_NOT_FOUND -> missingDraw();

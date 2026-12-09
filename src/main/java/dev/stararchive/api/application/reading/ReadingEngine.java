@@ -18,6 +18,7 @@ import dev.stararchive.api.application.reading.ReadingSnapshot.Versions;
 import dev.stararchive.api.application.reading.ThreeCardReadingSnapshot.CardReading;
 import dev.stararchive.api.domain.KnowledgeContent.AstrologyRule;
 import dev.stararchive.api.domain.KnowledgeContent.Source;
+import dev.stararchive.api.domain.KnowledgeContent.TarotMeaning;
 import dev.stararchive.api.domain.LunarPhase;
 import dev.stararchive.api.domain.ThreeCardDrawSession.SpreadPosition;
 import java.text.Normalizer;
@@ -133,7 +134,7 @@ final class ReadingEngine {
         };
     }
 
-    private static List<Source> sources(PublishedRelease release, List<Evidence> evidence) {
+    static List<Source> sources(PublishedRelease release, List<Evidence> evidence) {
         var usedSources = new HashSet<String>();
         evidence.forEach(item -> item.citations().forEach(citation -> usedSources.add(citation.sourceId())));
         return release.content().sources().stream().filter(source -> usedSources.contains(source.id())).toList();
@@ -151,11 +152,18 @@ final class ReadingEngine {
                 : request.birth() != null ? "DATE_ONLY" : "NOT_PROVIDED";
     }
 
-    private static Evidence tarotEvidence(Selection card, PublishedRelease release, ReadingTopic topic,
+    static Evidence tarotEvidence(Selection card, PublishedRelease release, ReadingTopic topic,
                                            Set<Limitation> limits) {
-        var meaning = release.content().tarot().stream()
+        return tarotEvidence(card, tarotMeaning(card, release), topic, limits);
+    }
+
+    static TarotMeaning tarotMeaning(Selection card, PublishedRelease release) {
+        return release.content().tarot().stream()
                 .filter(item -> item.cardId().equals(card.cardId()) && item.orientation() == card.orientation())
                 .findFirst().orElse(null);
+    }
+
+    static Evidence tarotEvidence(Selection card, TarotMeaning meaning, ReadingTopic topic, Set<Limitation> limits) {
         if (meaning == null) {
             limits.add(Limitation.CARD_NOT_IN_RELEASE);
             return null;
@@ -187,7 +195,7 @@ final class ReadingEngine {
                 match.aspectAngleDeg(), match.orbDeg())).toList();
     }
 
-    private static List<Evidence> astrologyEvidence(List<AstrologyRule> rules, MoonFact moon,
+    static List<Evidence> astrologyEvidence(List<AstrologyRule> rules, MoonFact moon,
                                                     List<TransitFact> transits, List<String> tarotTags) {
         var candidates = new ArrayList<Candidate>();
         for (var rule : rules) {
@@ -222,7 +230,7 @@ final class ReadingEngine {
         for (var item : astrology) {
             for (var tarotTag : tarot.tags()) {
                 for (var astroTag : item.tags()) {
-                    if (tarotTag.equals(OPPOSING_TAGS.get(astroTag)) || astroTag.equals(OPPOSING_TAGS.get(tarotTag))) {
+                    if (opposes(tarotTag, astroTag)) {
                         result.add(new Tension(tarotTag, astroTag, tarot.id(), item.id()));
                     }
                 }
@@ -231,7 +239,11 @@ final class ReadingEngine {
         return List.copyOf(result);
     }
 
-    private static List<String> tags(List<String> tags) {
+    static boolean opposes(String first, String second) {
+        return first.equals(OPPOSING_TAGS.get(second)) || second.equals(OPPOSING_TAGS.get(first));
+    }
+
+    static List<String> tags(List<String> tags) {
         return tags.stream().map(tag -> Normalizer.normalize(tag, Normalizer.Form.NFKC).strip()
                 .toLowerCase(Locale.ROOT)).distinct().sorted().toList();
     }

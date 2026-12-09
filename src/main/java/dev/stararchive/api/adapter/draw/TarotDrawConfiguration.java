@@ -1,6 +1,8 @@
 package dev.stararchive.api.adapter.draw;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.stararchive.api.application.draw.FortuneDrawService;
+import dev.stararchive.api.application.port.FortuneDrawStore;
 import dev.stararchive.api.application.draw.TarotDrawService;
 import dev.stararchive.api.application.draw.ThreeCardDrawService;
 import dev.stararchive.api.application.port.TarotDrawSessionStore;
@@ -39,6 +41,23 @@ class TarotDrawConfiguration {
     @Profile("mysql")
     ThreeCardDrawStore jdbcThreeCardDrawStore(JdbcClient jdbc, ObjectMapper mapper) {
         return new JdbcThreeCardDrawStore(jdbc, mapper);
+    }
+
+    @Bean
+    @Profile("!mysql")
+    FortuneDrawStore inMemoryFortuneDrawStore() {
+        return new InMemoryFortuneDrawStore();
+    }
+
+    @Bean
+    @Profile("mysql")
+    FortuneDrawStore jdbcFortuneDrawStore(JdbcClient jdbc, ObjectMapper mapper) {
+        return new JdbcFortuneDrawStore(jdbc, mapper);
+    }
+
+    @Bean
+    FortuneDrawService fortuneDrawService(TarotDeck deck, FortuneDrawStore sessions) {
+        return new FortuneDrawService(deck, Clock.systemUTC(), new SecureRandom(), sessions);
     }
 
     @Bean

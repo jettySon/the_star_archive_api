@@ -81,9 +81,10 @@ class MySqlEnvironmentIT {
     @Test
     void migrationIsValidEmptyAndNonDestructive() {
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("3");
+        assertThat(flyway.info().current().getVersion().toString()).isEqualTo("4");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_draw_session", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_three_card_draw_session", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tarot_fortune_draw_session", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_release", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo("+00:00");
@@ -144,6 +145,7 @@ class MySqlEnvironmentIT {
             assertThat(knowledgeStatus()).isEqualTo("PUBLISHED_AVAILABLE");
             verifyReadingUsesThePublishedArtifact();
             verifySpreadUsesThePublishedArtifact();
+            verifyFortuneUsesThePublishedArtifact();
 
             Files.writeString(artifact, "{}");
             var unavailable = http.getForEntity(KNOWLEDGE_PATH, JsonNode.class);
@@ -330,6 +332,45 @@ class MySqlEnvironmentIT {
             assertThat(http.getForObject("/api/v1/three-card-readings/" + readingId, JsonNode.class)).isEqualTo(reading);
         } finally {
             jdbc.update("DELETE FROM tarot_three_card_draw_session WHERE id = ?", id);
+        }
+    }
+
+    private void verifyFortuneUsesThePublishedArtifact() {
+        String base = "/api/v1/fortune-draw-sessions";
+        String id = http.postForObject(base, Map.of("fortuneType", "NEW_YEAR_2027"), JsonNode.class)
+                .path("sessionId").asText();
+        try {
+            assertThat(jdbc.queryForObject("SELECT fortune_type FROM tarot_fortune_draw_session WHERE id = ?",
+                    String.class, id)).isEqualTo("NEW_YEAR_2027");
+            assertThatThrownBy(() -> jdbc.update(
+                    "UPDATE tarot_fortune_draw_session SET selected_positions = '[1]' WHERE id = ?", id))
+                    .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_tarot_fortune_positions");
+            String cardLocation = jdbc.queryForObject("""
+                    SELECT JSON_UNQUOTE(JSON_SEARCH(deck_layout, 'one', 'MA00', NULL, '$[*].cardId'))
+                    FROM tarot_fortune_draw_session WHERE id = ?
+                    """, String.class, id);
+            int position = Integer.parseInt(cardLocation.substring(2, cardLocation.indexOf(']'))) + 1;
+            var positions = List.of(position, position % 78 + 1, (position + 1) % 78 + 1);
+            var selection = choose(base + "/" + id, Map.of("positions", positions));
+            assertThat(selection.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(http.getForObject(base + "/" + id, JsonNode.class)).isEqualTo(selection.getBody());
+            var stored = jdbc.queryForObject("SELECT selected_positions FROM tarot_fortune_draw_session WHERE id = ?",
+                    String.class, id);
+            assertThat(stored.replace(" ", "")).isEqualTo(positions.toString().replace(" ", ""));
+            assertThat(choose(base + "/" + id, Map.of("positions", positions.reversed())).getStatusCode())
+                    .isEqualTo(HttpStatus.CONFLICT);
+            String readingId = UUID.randomUUID().toString();
+            var request = Map.of("requestId", readingId, "drawSessionId", id, "natal", Map.of("sunSign", "VIRGO"));
+            var response = http.postForEntity("/api/v1/fortune-readings", request, JsonNode.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            var reading = response.getBody();
+            assertThat(reading.path("versions").path("knowledge").asText()).isEqualTo(FIXTURE_VERSION);
+            assertThat(reading.path("cards").get(0).path("evidenceIds").get(0).asText()).startsWith("TAROT:MA00:");
+            assertThat(reading.path("limitations")).extracting(JsonNode::asText).contains("CARD_NOT_IN_RELEASE");
+            assertThat(reading.path("celestial").hasNonNull("dailyMoon")).isFalse();
+            assertThat(http.getForObject("/api/v1/fortune-readings/" + readingId, JsonNode.class)).isEqualTo(reading);
+        } finally {
+            jdbc.update("DELETE FROM tarot_fortune_draw_session WHERE id = ?", id);
         }
     }
 

@@ -1,0 +1,74 @@
+package dev.stararchive.api.application.reading;
+
+import dev.stararchive.api.domain.FortuneType.Role;
+import dev.stararchive.api.domain.LunarPhase.Phase;
+import dev.stararchive.api.domain.ZodiacMotion.Sign;
+
+final class FortuneReadingText {
+    private FortuneReadingText() {}
+
+    static RoleText role(Role role) {
+        return switch (role) {
+            case TODAY -> new RoleText("오늘의 카드", "오늘 무엇에 먼저 주의를 줄지 가늠하는 자리예요.",
+                    "일정을 시작하기 전에 한 가지 우선순위를 정해 보세요. 중간에 계획이 바뀌면 어떤 이유로 바꾸는지 한 줄 적어 보세요.",
+                    "오늘 이 단서가 드러날 만한 순간은 언제인가요?", "그 순간까지 확인할 기준을 한 줄 적어 보세요.");
+            case YEAR_THEME -> new RoleText("올해의 주제", "2027년 여러 선택에 두루 써 볼 기준을 찾는 자리예요.",
+                    "연간 목표를 고를 때 시간과 관심을 어디에 남기고 싶은지 비교해 보세요. 비슷한 선택이 쌓이면 분기마다 기준을 다시 점검해 보세요.",
+                    "2027년에 여러 번 마주쳐도 지키고 싶은 기준은 무엇인가요?", "새해 목표 중 하나를 골라 그 기준을 문장으로 적어 보세요.");
+            case OPPORTUNITY -> new RoleText("열어볼 기회", "이미 보이는 선택지 중 작게 탐색할 여지가 있는 곳을 살피는 자리예요.",
+                    "새 제안이나 관심사가 생기면 한 번의 대화나 짧은 체험으로 확인할 수 있는지 살펴보세요. 돌아와서 기대와 실제 경험의 차이를 적어 보세요.",
+                    "관심은 있지만 아직 확인해 보지 않은 선택지가 있나요?", "부담 없이 물어볼 사람이나 확인할 정보 한 가지를 정해 보세요.");
+            case ACTION_DIRECTION -> new RoleText("실천 방향", "2027년에 반복해서 실행할 수 있는 행동으로 카드를 풀어보는 자리예요.",
+                    "목표가 여러 가지라면 시간을 15분만 비워 한 가지를 시험해 보세요. 다시 하기 쉬웠는지 기록하면 실천의 크기를 조절할 수 있어요.",
+                    "이 주제에 15분을 쓴다면 어떤 일을 할 수 있나요?", "다시 점검할 날짜와 첫 행동을 함께 달력에 표시해 보세요.");
+            case PAST -> new RoleText("과거", "이미 지나간 선택과 그때 가지고 있던 정보가 남긴 영향을 살피는 자리예요.",
+                    "이전 결정을 하나 떠올리고 당시 알고 있던 사실과 뒤늦게 알게 된 사실을 나눠 적어 보세요. 같은 상황에 놓인 친한 사람에게 어떻게 말해 줄지도 생각해 보세요.",
+                    "그때의 선택에서 지금까지 가져온 것은 무엇인가요?", "기억에 남는 장면 하나에 당시 상황과 내가 한 선택을 두 줄로 적어 보세요.");
+            case PRESENT -> new RoleText("현재", "지금의 삶에서 직접 경험하고 있는 상황과 요구를 살피는 자리예요.",
+                    "요즘 자주 신경 쓰이는 일을 하나 고르세요. 이미 확인한 사실, 내 해석, 지금 내게 필요한 것을 따로 적어 보면 대화의 출발점이 생겨요.",
+                    "요즘 이 주제를 가장 선명하게 느끼는 장면은 어디인가요?", "그 장면에서 확인된 사실 한 가지와 내 요구 한 가지를 적어 보세요.");
+            case RECURRING_PATTERN -> new RoleText("반복되는 패턴", "여러 장면에서 되풀이되는 선택 조건과 반응을 비교하는 자리예요.",
+                    "비슷한 반응을 보였던 두 장면을 골라 직전에 있었던 일을 비교해 보세요. 다음에 그 신호를 알아차리면 평소와 다른 작은 반응을 시험해 볼 수 있어요.",
+                    "비슷한 일이 반복되기 바로 전에는 어떤 신호가 있었나요?", "두 장면의 공통 신호 하나를 표시하고 다음에 할 행동을 적어 보세요.");
+            case PERSONAL_STRENGTH -> new RoleText("내가 가진 힘", "지금까지 실제로 도움이 됐던 기술이나 관계 자원을 알아보는 자리예요.",
+                    "어려운 일을 넘겼던 장면에서 내 행동과 받은 도움을 구체적으로 떠올려 보세요. 다시 꺼내 쓸 수 있는 자원이 있다면 접근 방법을 적어 두세요.",
+                    "이미 써 본 방식 중 이번에도 사용할 수 있는 것은 무엇인가요?", "도움이 되었던 행동 하나와 필요할 때 연락할 곳을 적어 보세요.");
+            case FUTURE_DIRECTION -> new RoleText("앞으로의 방향", "이후에 살펴볼 선택지와 내가 정할 수 있는 조건을 그려 보는 자리예요.",
+                    "비슷하게 끌리는 두 방향이 있다면 비용이 적고 되돌리기 쉬운 단계부터 비교해 보세요. 먼저 무엇을 확인하면 선택이 쉬워질지 적어 보세요.",
+                    "결정을 내리기 전에 어떤 사실을 더 확인하고 싶나요?", "바꿀 수 있는 작은 실험 하나와 멈출 기준을 정해 보세요.");
+        };
+    }
+
+    static Motif sign(Sign sign) {
+        return switch (sign) {
+            case ARIES -> new Motif("시작", "스스로 시작할 수 있는 첫 행동");
+            case TAURUS -> new Motif("안정", "오래 유지할 수 있는 속도와 생활 조건");
+            case GEMINI -> new Motif("대화", "질문을 바꿔 얻을 수 있는 정보");
+            case CANCER -> new Motif("돌봄", "편안함을 유지하는 데 필요한 지원");
+            case LEO -> new Motif("표현", "생각과 요구를 드러내는 방식");
+            case VIRGO -> new Motif("정리", "관찰한 사실을 구체적으로 나누는 기준");
+            case LIBRA -> new Motif("균형", "서로의 요구를 함께 확인하는 방법");
+            case SCORPIO -> new Motif("경계", "신뢰를 위해 정해 둘 공유 범위");
+            case SAGITTARIUS -> new Motif("탐색", "새로운 경험에서 배울 수 있는 것");
+            case CAPRICORN -> new Motif("계획", "시간을 길게 두고 지킬 약속");
+            case AQUARIUS -> new Motif("관점", "익숙한 방식 바깥에서 볼 수 있는 대안");
+            case PISCES -> new Motif("공감", "내 감정과 상대의 말을 살펴볼 여유");
+        };
+    }
+
+    static Motif phase(Phase phase) {
+        return switch (phase) {
+            case NEW_MOON -> new Motif("삭", "하루 동안 시험해 볼 의도를 하나 정하는 것");
+            case WAXING_CRESCENT -> new Motif("초승달", "지금 할 수 있는 작은 첫 시도를 고르는 것");
+            case FIRST_QUARTER -> new Motif("상현달", "망설이는 지점 하나를 골라 확인하는 것");
+            case WAXING_GIBBOUS -> new Motif("차오르는 달", "이미 시작한 일의 세부 한 가지를 손보는 것");
+            case FULL_MOON -> new Motif("보름달", "지금까지 확인한 사실을 펼쳐 놓고 우선순위를 점검하는 것");
+            case WANING_GIBBOUS -> new Motif("기우는 달", "최근의 시도에서 남기고 싶은 점을 정리하는 것");
+            case LAST_QUARTER -> new Motif("하현달", "시간과 에너지를 쓰는 일 중 한 가지를 덜어 내는 것");
+            case WANING_CRESCENT -> new Motif("그믐달", "마무리할 일과 다음에 다시 볼 일을 구분하는 것");
+        };
+    }
+
+    record RoleText(String label, String purpose, String example, String question, String action) {}
+    record Motif(String label, String focus) {}
+}

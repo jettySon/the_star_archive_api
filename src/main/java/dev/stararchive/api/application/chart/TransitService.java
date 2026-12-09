@@ -15,7 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class TransitService {
-    private static final String RULE_SET = "MAJOR_LONGITUDE_ASPECTS_V1";
+    public static final String RULE_SET = "MAJOR_LONGITUDE_ASPECTS_V1";
     private static final double MAX_ORB_DEG = 3;
     private final EphemerisPort ephemeris;
 
@@ -43,12 +43,17 @@ public final class TransitService {
     }
 
     static Optional<AspectMatch> match(CelestialPosition transit, CelestialPosition natal) {
-        double separation = Math.abs(Math.IEEEremainder(transit.longitudeDeg() - natal.longitudeDeg(), 360));
+        return matchLongitudes(transit.body(), transit.longitudeDeg(), natal.body(), natal.longitudeDeg());
+    }
+
+    public static Optional<AspectMatch> matchLongitudes(Body transitBody, double transitLongitudeDeg,
+                                                          Body natalBody, double natalLongitudeDeg) {
+        double separation = Math.abs(Math.IEEEremainder(transitLongitudeDeg - natalLongitudeDeg, 360));
         for (var aspect : Aspect.values()) {
             double orb = Math.abs(separation - aspect.angleDeg);
             if (orb <= MAX_ORB_DEG) {
-                return Optional.of(new AspectMatch(transit.body(), natal.body(), aspect,
-                        transit.longitudeDeg(), natal.longitudeDeg(), separation, aspect.angleDeg, orb));
+                return Optional.of(new AspectMatch(transitBody, natalBody, aspect,
+                        transitLongitudeDeg, natalLongitudeDeg, separation, aspect.angleDeg, orb));
             }
         }
         return Optional.empty();

@@ -2,7 +2,7 @@
 
 The Star Archive는 출생 시점의 천체 정보와 사용자가 뽑은 타로 카드를 바탕으로 해석의 근거와 자기 성찰 질문을 제시하는 프로젝트입니다. 이 저장소는 Java 백엔드를 다룹니다. 천체 위치는 별도의 계산 모듈에서 얻고, 카드와 점성술 해설은 출처와 버전이 있는 규칙으로 적용하도록 설계했습니다. 리딩은 버전이 있는 규칙과 한국어 템플릿으로 로컬에서 생성합니다.
 
-**1장·3장 타로와 천체 근거를 연결하는 리딩 엔진을 제공합니다.** 1900~2050년의 태양·달·수성 좌표를 로컬로 계산합니다. 출생 시각 미상에는 날짜별 좌표 범위를 제공합니다. 지식 데이터는 발행 상태와 검토 기록, 체크섬을 확인해 조회합니다.
+**타로 선택과 천체 근거를 연결하는 리딩 엔진을 제공합니다.** 1900~2050년의 태양·달·수성 좌표를 로컬로 계산합니다. 출생 시각 미상에는 날짜별 좌표 범위를 제공합니다. 지식 데이터는 발행 상태와 검토 기록, 체크섬을 확인해 조회합니다.
 
 ## 설계와 구현
 
@@ -16,6 +16,7 @@ The Star Archive는 출생 시점의 천체 정보와 사용자가 뽑은 타로
 | 지식 릴리스 | MySQL에 발행된 지정 버전의 파일을 검증해 출처·판본·상황 정책과 함께 조회합니다. [릴리스 읽기 계약](docs/decisions/0006-knowledge-release-read.md) |
 | 1장 타로 선택 | 뒷면 위치를 한 장 고르면 버전이 고정된 덱에서 카드 ID와 방향을 반환합니다. 다시 조회하거나 같은 위치를 요청하면 결과가 유지됩니다. [선택과 만료 정책](docs/decisions/0007-one-card-draw.md) |
 | 3장 타로 선택·리딩 | 서로 다른 세 위치를 선택한 순서대로 과거의 배경·현재의 초점·다음 행동에 연결하고 리딩을 재조회합니다. [3장 스프레드 계약](docs/decisions/0009-three-card-reading.md) |
+| 운세별 상세 리딩 | 오늘 1장, 2027 신년 3장, 총운 5장을 유형별로 해석합니다. [연동 계약](docs/decisions/0010-fortune-readings.md) · [가상 응답](docs/examples/fortune-readings.md) |
 | 자체 리딩 엔진 | 확정 카드, 승인된 지식, 달 위상과 트랜짓을 연결해 근거별 문장과 성찰 질문을 생성합니다. [엔진 규칙과 예시](docs/decisions/0008-reading-engine.md) |
 | 데이터베이스 | MySQL과 Flyway로 지식 릴리스의 버전·상태·체크섬을 관리할 등록부를 만들었습니다. |
 | 개발 하네스 | 합성 테스트 데이터, HTTP 계약 검사, 실제 MySQL 통합 테스트, 빌드 결과물의 실행 검사를 하나의 스크립트에서 실행합니다. |
@@ -52,6 +53,11 @@ JDK 21과 Bash가 필요합니다. 첫 빌드에서 Maven Wrapper가 Maven과 �
 | `GET /api/v1/three-card-draw-sessions/{sessionId}` | 3장 세션과 선택 결과 재조회 |
 | `POST /api/v1/three-card-readings` | 카드 위치별 3장 리딩 생성 |
 | `GET /api/v1/three-card-readings/{readingId}` | 저장된 3장 스냅샷 재조회 |
+| `POST /api/v1/fortune-draw-sessions` | 운세 유형에 맞춰 카드 선택 세션 생성 |
+| `PUT /api/v1/fortune-draw-sessions/{sessionId}/selection` | 카드 선택 순서 확정 |
+| `GET /api/v1/fortune-draw-sessions/{sessionId}` | 운세별 카드 세션과 선택 결과 재조회 |
+| `POST /api/v1/fortune-readings` | 출생 천체 근거와 선택 카드로 상세 리딩 생성 |
+| `GET /api/v1/fortune-readings/{readingId}` | 상세 리딩 스냅샷 재조회 |
 
 ```sh
 curl -G http://127.0.0.1:8080/api/v1/sky \

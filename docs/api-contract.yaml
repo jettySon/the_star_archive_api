@@ -651,6 +651,134 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/ReadingProblem'}
 
+  /api/v1/fortune-draw-sessions:
+    post:
+      operationId: createFortuneDraw
+      summary: Open a draw with roles locked by fortune type
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fortuneType]
+              properties:
+                fortuneType: {$ref: '#/components/schemas/FortuneType'}
+      responses:
+        '201':
+          description: Draw opened with ordered role IDs and hidden cards
+          headers:
+            Location:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FortuneDrawSession'}
+        '400': {$ref: '#/components/responses/FortuneProblem'}
+  /api/v1/fortune-draw-sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/TarotDrawSessionId'
+    get:
+      operationId: readFortuneDraw
+      summary: Read an active draw and its selections
+      responses:
+        '200': {$ref: '#/components/responses/FortuneDrawOk'}
+        '400': {$ref: '#/components/responses/FortuneProblem'}
+        '404': {$ref: '#/components/responses/TarotDrawSessionMissing'}
+  /api/v1/fortune-draw-sessions/{sessionId}/selection:
+    parameters:
+      - $ref: '#/components/parameters/TarotDrawSessionId'
+    put:
+      operationId: selectFortuneCards
+      summary: Confirm positions in selection order
+      description: >
+        Provide exactly 1, 3, or 5 positions depending on the session type. The first exact
+        ordering is locked. Retrying the same ordering returns the selection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [positions]
+              properties:
+                positions:
+                  type: array
+                  uniqueItems: true
+                  items: {type: integer, minimum: 1, maximum: 78}
+                  oneOf:
+                    - {minItems: 1, maxItems: 1}
+                    - {minItems: 3, maxItems: 3}
+                    - {minItems: 5, maxItems: 5}
+            examples:
+              daily: {value: {positions: [5]}}
+              newYear: {value: {positions: [5, 3, 2]}}
+              life: {value: {positions: [5, 3, 2, 4, 1]}}
+      responses:
+        '200': {$ref: '#/components/responses/FortuneDrawOk'}
+        '400': {$ref: '#/components/responses/FortuneProblem'}
+        '404': {$ref: '#/components/responses/TarotDrawSessionMissing'}
+        '409': {$ref: '#/components/responses/FortuneProblem'}
+  /api/v1/fortune-readings:
+    post:
+      operationId: createFortuneReading
+      summary: Interpret the selected cards using the session's fortune type
+      description: >
+        Requires an active selected fortune draw and published knowledge. Only DAILY calculates
+        the Moon phase and optionally compares the current and natal Moon longitudes.
+        NEW_YEAR_2027 and LIFE_OVERVIEW use natal signs only. Resubmit the same request ID
+        and input to replay the immutable snapshot. The reading ID equals the request ID.
+        Query parameters are rejected on all fortune endpoints.
+      externalDocs:
+        description: Three synthetic end-to-end HTTP examples
+        url: ./examples/fortune-readings.md
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FortuneReadingRequest'}
+            examples:
+              daily:
+                value:
+                  requestId: '00000000-0000-4000-8000-000000000011'
+                  drawSessionId: '00000000-0000-4000-8000-000000000001'
+                  at: '2024-04-08T18:21:00Z'
+                  natal: {sunSign: VIRGO, moonLongitudeDeg: 19.0}
+              newYear:
+                value:
+                  requestId: '00000000-0000-4000-8000-000000000012'
+                  drawSessionId: '00000000-0000-4000-8000-000000000002'
+                  at: '2024-04-08T18:21:00Z'
+                  natal: {sunSign: VIRGO, moonSign: CANCER}
+              life:
+                value:
+                  requestId: '00000000-0000-4000-8000-000000000013'
+                  drawSessionId: '00000000-0000-4000-8000-000000000003'
+                  at: '2024-04-08T18:21:00Z'
+                  natal: {sunSign: VIRGO}
+      responses:
+        '200': {$ref: '#/components/responses/FortuneReadingOk'}
+        '400': {$ref: '#/components/responses/FortuneProblem'}
+        '404': {$ref: '#/components/responses/TarotDrawSessionMissing'}
+        '409': {$ref: '#/components/responses/FortuneProblem'}
+        '503': {$ref: '#/components/responses/FortuneProblem'}
+  /api/v1/fortune-readings/{readingId}:
+    get:
+      operationId: readFortuneReading
+      summary: Retrieve a fortune snapshot for the remainder of the draw lifetime
+      parameters:
+        - name: readingId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200': {$ref: '#/components/responses/FortuneReadingOk'}
+        '400': {$ref: '#/components/responses/FortuneProblem'}
+        '404': {$ref: '#/components/responses/FortuneProblem'}
+
 components:
   parameters:
     TarotDrawSessionId:
@@ -744,6 +872,35 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ThreeCardReadingSnapshot'}
+    FortuneDrawOk:
+      description: Current fortune draw state
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FortuneDrawSession'}
+    FortuneReadingOk:
+      description: Detailed fortune reading with ordered card sections and linked evidence
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FortuneReadingSnapshot'}
+    FortuneProblem:
+      description: >
+        400 INVALID_REQUEST, INVALID_FORTUNE_TYPE, INVALID_SPREAD_POSITIONS, INVALID_DRAW_SESSION_ID,
+        INVALID_READING_ID, INVALID_TIMESTAMP, INVALID_TOPIC, INVALID_NATAL_EVIDENCE, or
+        READING_OUTSIDE_EPHEMERIS_COVERAGE. 404 READING_NOT_FOUND. 409 DRAW_ALREADY_SELECTED,
+        DRAW_SELECTION_REQUIRED, or READING_REQUEST_CONFLICT. 503 NO_PUBLISHED_KNOWLEDGE or
+        KNOWLEDGE_UNAVAILABLE.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/ApiProblem'}
   schemas:
     SkyBody:
       type: string
@@ -1650,3 +1807,214 @@ components:
         factIds:
           type: array
           items: {type: string}
+    FortuneType:
+      type: string
+      enum: [DAILY, NEW_YEAR_2027, LIFE_OVERVIEW]
+    FortuneRole:
+      type: string
+      enum: [TODAY, YEAR_THEME, OPPORTUNITY, ACTION_DIRECTION, PAST, PRESENT, RECURRING_PATTERN,
+        PERSONAL_STRENGTH, FUTURE_DIRECTION]
+    FortuneDrawSession:
+      type: object
+      additionalProperties: false
+      required: [sessionId, deckVersion, expiresAt, positionCount, fortuneType, roles, state, selections]
+      properties:
+        sessionId: {type: string, format: uuid}
+        deckVersion: {type: string}
+        expiresAt: {type: string, format: date-time}
+        positionCount: {type: integer, const: 78}
+        fortuneType: {$ref: '#/components/schemas/FortuneType'}
+        roles:
+          type: array
+          description: >
+            DAILY uses TODAY. NEW_YEAR_2027 uses YEAR_THEME, OPPORTUNITY, ACTION_DIRECTION.
+            LIFE_OVERVIEW uses PAST, PRESENT, RECURRING_PATTERN, PERSONAL_STRENGTH, FUTURE_DIRECTION.
+          items: {$ref: '#/components/schemas/FortuneRole'}
+        state: {type: string, enum: [OPEN, SELECTED]}
+        selections:
+          type: array
+          description: Empty until selection. Ordered like roles and the submitted positions.
+          items:
+            type: object
+            required: [role, card]
+            properties:
+              role: {$ref: '#/components/schemas/FortuneRole'}
+              card: {$ref: '#/components/schemas/TarotDrawSelection'}
+    FortuneReadingRequest:
+      type: object
+      additionalProperties: false
+      required: [requestId, drawSessionId, natal]
+      properties:
+        requestId: {type: string, format: uuid}
+        drawSessionId: {type: string, format: uuid}
+        topic:
+          description: Optional situation ID. Missing or null defaults to GENERAL.
+          oneOf:
+            - $ref: '#/components/schemas/ReadingTopic'
+            - type: 'null'
+        at:
+          description: >
+            Reference instant for DAILY, defaulting to the server clock. Its calendar date is in Asia/Seoul.
+            When supplied for other types it is syntax-checked but does not affect any interpretation.
+            Keep it unchanged when retrying the same request ID.
+          type: [string, 'null']
+          format: date-time
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$'
+        natal:
+          type: object
+          additionalProperties: false
+          required: [sunSign]
+          description: >
+            Client-derived tropical-geocentric evidence. Omit the Moon when birth time is unknown.
+            DAILY accepts only moonLongitudeDeg when known. The other types accept only moonSign.
+            Raw birth fields and free-text questions are rejected.
+          properties:
+            sunSign: {$ref: '#/components/schemas/ZodiacSign'}
+            moonSign:
+              oneOf:
+                - $ref: '#/components/schemas/ZodiacSign'
+                - type: 'null'
+            moonLongitudeDeg:
+              oneOf:
+                - $ref: '#/components/schemas/EclipticLongitude'
+                - type: 'null'
+          not:
+            required: [moonSign, moonLongitudeDeg]
+            properties:
+              moonSign: {type: string}
+              moonLongitudeDeg: {type: number}
+    FortuneReadingSnapshot:
+      type: object
+      additionalProperties: false
+      required: [readingId, expiresAt, fortuneType, period, topic, purpose, versions, summary, cards,
+        synthesis, celestial, evidence, sources, limitations, reflections]
+      properties:
+        readingId: {type: string, format: uuid}
+        expiresAt: {type: string, format: date-time}
+        fortuneType: {$ref: '#/components/schemas/FortuneType'}
+        period:
+          type: object
+          required: [label, startDate, endDate, timeZone, referenceAt]
+          properties:
+            label: {type: string}
+            startDate: {type: [string, 'null'], format: date}
+            endDate: {type: [string, 'null'], format: date}
+            timeZone: {type: [string, 'null']}
+            referenceAt: {type: [string, 'null'], format: date-time}
+          description: >
+            DAILY uses one KST date and an instant. NEW_YEAR_2027 spans January 1 through
+            December 31, 2027 inclusive with no reference instant. LIFE_OVERVIEW has no bounded dates.
+        topic: {$ref: '#/components/schemas/ReadingTopic'}
+        purpose: {type: string, const: REFLECTION}
+        versions: {$ref: '#/components/schemas/FortuneVersions'}
+        summary: {$ref: '#/components/schemas/FortunePassage'}
+        cards:
+          type: array
+          items: {$ref: '#/components/schemas/FortuneCardDetail'}
+        synthesis: {$ref: '#/components/schemas/FortunePassage'}
+        celestial: {$ref: '#/components/schemas/FortuneCelestial'}
+        evidence:
+          type: array
+          items: {$ref: '#/components/schemas/FortuneEvidence'}
+        sources:
+          type: array
+          items: {$ref: '#/components/schemas/KnowledgeSource'}
+        limitations:
+          type: array
+          items:
+            type: string
+            enum: [BIRTH_TIME_NOT_PROVIDED, CARD_NOT_IN_RELEASE, TAROT_GENERAL_FALLBACK, TAROT_SITUATION_UNSUPPORTED]
+        reflections:
+          type: array
+          items:
+            type: object
+            required: [role, question, action, evidenceIds]
+            properties:
+              role: {$ref: '#/components/schemas/FortuneRole'}
+              question: {type: string}
+              action: {type: string}
+              evidenceIds: {type: array, items: {type: string}}
+    FortuneVersions:
+      type: object
+      required: [deck, knowledge, knowledgeSha256, inference, templates, ephemerisEngine, ephemeris, coordinateFrame,
+        timeConvention, aspectRuleSet]
+      properties:
+        deck: {type: string}
+        knowledge: {type: string}
+        knowledgeSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        inference: {type: string}
+        templates: {type: string}
+        ephemerisEngine: {type: [string, 'null']}
+        ephemeris: {type: [string, 'null']}
+        coordinateFrame: {type: [string, 'null']}
+        timeConvention: {type: [string, 'null']}
+        aspectRuleSet: {type: [string, 'null']}
+    FortunePassage:
+      type: object
+      required: [text, evidenceIds]
+      properties:
+        text: {type: string}
+        evidenceIds: {type: array, items: {type: string}}
+    FortuneCardDetail:
+      type: object
+      required: [role, roleLabel, card, symbolism, roleMeaning, lifeExample, celestialConnections, evidenceIds]
+      properties:
+        role: {$ref: '#/components/schemas/FortuneRole'}
+        roleLabel: {type: string}
+        card: {$ref: '#/components/schemas/TarotDrawSelection'}
+        symbolism: {type: string}
+        roleMeaning: {type: string}
+        lifeExample: {type: string}
+        celestialConnections:
+          type: array
+          items: {$ref: '#/components/schemas/FortunePassage'}
+        evidenceIds: {type: array, items: {type: string}}
+    FortuneCelestial:
+      type: object
+      required: [natal, dailyMoon, dailyNatalMoonAspect]
+      properties:
+        natal:
+          type: array
+          items:
+            type: object
+            required: [id, body, sign, provenance]
+            properties:
+              id: {type: string, enum: ['FACT:NATAL:SUN', 'FACT:NATAL:MOON']}
+              body: {type: string, enum: [SUN, MOON]}
+              sign: {$ref: '#/components/schemas/ZodiacSign'}
+              provenance: {type: string, const: CLIENT_DERIVED}
+        dailyMoon:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, phase, phaseLongitudeDeg, illuminatedFraction]
+              properties:
+                id: {type: string, const: 'FACT:DAILY:MOON'}
+                phase: {$ref: '#/components/schemas/MoonPhaseResponse/properties/phase'}
+                phaseLongitudeDeg: {$ref: '#/components/schemas/EclipticLongitude'}
+                illuminatedFraction: {type: number, minimum: 0, maximum: 1}
+        dailyNatalMoonAspect:
+          oneOf:
+            - type: 'null'
+            - allOf:
+                - $ref: '#/components/schemas/ReadingTransitFact'
+                - properties:
+                    id: {const: 'FACT:DAILY:NATAL_MOON_ASPECT'}
+                    transitBody: {const: MOON}
+                    natalBody: {const: MOON}
+    FortuneEvidence:
+      type: object
+      required: [id, kind, text, tags, citations, factIds]
+      properties:
+        id:
+          type: string
+          description: TAROT and ASTROLOGY IDs reference published material. LOCAL IDs identify versioned reflection rules.
+        kind: {type: string, enum: [TAROT, ASTROLOGY]}
+        text: {type: string}
+        tags: {type: array, items: {type: string}}
+        citations:
+          oneOf:
+            - type: array
+              maxItems: 0
+            - $ref: '#/components/schemas/KnowledgeCitations'
+        factIds: {type: array, items: {type: string}}

@@ -14,6 +14,8 @@
 12. [1장 타로 선택](decisions/0007-one-card-draw.md)
 13. [자체 리딩 엔진](decisions/0008-reading-engine.md)
 14. [3장 타로 선택과 리딩](decisions/0009-three-card-reading.md)
-15. [작업 계획 양식](exec-plans/TEMPLATE.md)
+15. [운세 유형별 상세 리딩](decisions/0010-fortune-readings.md)
+16. [운세별 가상 요청과 실제 응답](examples/fortune-readings.md)
+17. [작업 계획 양식](exec-plans/TEMPLATE.md)
 
 개발 현황, 작업 기록, 비공개 설계 링크는 Git에서 제외되는 `.local/`에 모읍니다. 새 실행 계획에는 작업 계획 양식을 사용합니다.
