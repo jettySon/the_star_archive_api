@@ -29,6 +29,16 @@
 
 테스트에서 카드 78장의 양쪽 방향에 데모용 공통 문장을 공급한다. 합성 지식은 테스트 클래스패스에만 있고 데이터베이스나 승인 지식이 필요 없다. `smoke`는 기본 서버에서 발행 지식이 없는 경우의 별도 HTTP 계약을 검증한다.
 
+## 전체 덱 지식 후보 검증
+
+아티팩트 파일을 명시하면 기존 발행 검증기를 먼저 실행하고 임시 HTTP 서버로 오늘·신년·총운 각각에서 78장 정·역방향을 확인한다. 로컬 보고서에는 후보의 버전 및 SHA-256, 발행 검증 결과, 상황 정책 집계와 운세별 응답 예시가 기록된다.
+
+```bash
+./scripts/harness.sh check-fortune-knowledge /path/to/deck-release.json
+```
+
+기본 모드는 승인 대기 후보가 발행 검증에서 차단되는 것을 확인한다. 같은 파일의 문구를 테스트 클래스패스에 주입해 응답을 대조하며 MySQL 등록부에 쓰지 않는다. 승인 기록을 갖춘 파일은 `-Dstararchive.knowledge.expected-gate=approved`를 추가해 실제 발행 검증기의 통과를 요구할 수 있다. 검토표의 체크섬과 비교하려면 `-Dstararchive.knowledge.expected-sha256=<sha256>`을 지정한다. 결과는 Git에서 제외되는 `harness/reports/fortune-knowledge/`에 남는다.
+
 Surefire는 `*Test`를, 명시적 with-db 프로필의 Failsafe는 `*IT`를 실행한다. 테스트가 하나도 없으면 실패한다. MySQL 테스트는 Docker 미실행을 성공 또는 skip으로 숨기지 않는다.
 
 JUnit/Failsafe 결과는 `target/surefire-reports`, `target/failsafe-reports`에 생성된다. 패키징 smoke 결과는 `harness/reports/smoke.json`, 실행 로그는 `.cache/smoke.*`에 남는다. 이 파일들은 Git에 넣지 않는다.

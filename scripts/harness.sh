@@ -276,9 +276,15 @@ case "$action" in
     ;;
   db-stop) exec docker compose stop mysql ;;
   smoke) smoke ;;
+  check-fortune-knowledge)
+    [[ $# -ge 1 && -f "$1" ]] || fail '사용법: ./scripts/harness.sh check-fortune-knowledge <릴리스 JSON> [Maven 옵션]'
+    candidate_path="$1"
+    shift
+    exec ./mvnw -B -ntp "$@" -Dtest=FortuneKnowledgeCandidateCheck "-Dstararchive.knowledge.candidate=$candidate_path" test
+    ;;
   demo-reading) exec ./mvnw -B -ntp "$@" -Dtest=ReadingDemoTest -Dstararchive.harness.demo-report=true test ;;
   *)
-    printf '%s\n' 'Usage: ./scripts/harness.sh {doctor|init|verify|verify-db|run|run-mysql|db-up|db-stop|smoke|demo-reading}'
+    printf '%s\n' 'Usage: ./scripts/harness.sh {doctor|init|verify|verify-db|run|run-mysql|db-up|db-stop|smoke|demo-reading|check-fortune-knowledge}'
     [[ "$action" == help ]] || exit 2
     ;;
 esac
