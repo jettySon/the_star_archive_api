@@ -35,8 +35,7 @@ final class FortuneReadingEngine {
 
     FortuneReadingSnapshot interpret(FortuneReadingRequest request, DrawView draw, PublishedRelease release,
                                      EphemerisPort ephemeris, Instant at) {
-        boolean reconnectionSpread = request.topic() == ReadingTopic.RECONNECTION
-                && draw.fortuneType() != FortuneType.DAILY;
+        boolean reconnection = request.topic() == ReadingTopic.RECONNECTION;
         var limitations = EnumSet.noneOf(Limitation.class);
         if (request.natal().effectiveMoonSign() == null) {
             limitations.add(Limitation.BIRTH_TIME_NOT_PROVIDED);
@@ -46,20 +45,20 @@ final class FortuneReadingEngine {
             var interpretation = ReadingEngine.tarotInterpretation(slot.card(), meaning, request.topic(), limitations);
             var evidence = interpretation.evidence();
             return evidence == null
-                    ? new Card(slot, interpretation.policy(), null, null, List.of())
+                    ? new Card(slot, interpretation.policy(), null, null, List.of(), request.topic())
                     : new Card(slot, interpretation.policy(), evidence, meaning.summary(),
                             ReadingEngine.tagsInEditorialOrder(meaning.tags()).stream()
-                                    .filter(tag -> !tag.isBlank()).toList());
+                                    .filter(tag -> !tag.isBlank()).toList(), request.topic());
         }).toList();
         var tarot = cards.stream().map(Card::evidence).filter(Objects::nonNull).toList();
         var tags = tarot.stream().flatMap(item -> item.tags().stream()).distinct().toList();
-        var sky = FortuneCelestialReading.resolve(request.natal(), at, ephemeris, release, tags);
-        var details = cards.stream().map(card -> detail(card, sky, reconnectionSpread)).toList();
+        var sky = FortuneCelestialReading.resolve(request.natal(), at, ephemeris, release, tags, request.topic());
+        var details = cards.stream().map(card -> detail(card, sky, reconnection)).toList();
         var evidence = Stream.of(tarot, sky.natal(), sky.daily()).flatMap(List::stream).toList();
         var period = period(draw.fortuneType(), at);
         var coverage = at == null ? null : ephemeris.coverage();
         var versions = new Versions(draw.deckVersion(), release.version(), release.contentSha256(),
-                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v5" : "ko-fortune-v5",
+                "fortune-evidence-v1", reconnection ? "ko-fortune-reconnection-v7" : "ko-fortune-v7",
                 coverage == null ? null : coverage.engine(),
                 coverage == null ? null : coverage.engineVersion(), coverage == null ? null : coverage.coordinateFrame(),
                 coverage == null ? null : coverage.timeConvention(),
@@ -79,9 +78,9 @@ final class FortuneReadingEngine {
             synthesis = topicSynthesis(specific, topicLabel, sky);
         } else {
             summary = summary(duration, cards, tarot, shared);
-            synthesis = reconnectionSpread ? reconnectionSynthesis(cards, tarot) : synthesis(cards, tarot, sky, shared);
+            synthesis = reconnection ? withDailyPhase(reconnectionSynthesis(cards, tarot), sky) : synthesis(cards, tarot, sky, shared);
         }
-        var reflections = cards.stream().map(card -> reflection(card, reconnectionSpread)).toList();
+        var reflections = cards.stream().map(card -> reflection(card, reconnection)).toList();
         synthesis = new Passage(synthesis.text() + policyNotes(cards), synthesis.evidenceIds());
         return new FortuneReadingSnapshot(request.requestId(), draw.expiresAt(), draw.fortuneType(), period,
                 request.topic(), "REFLECTION", versions, summary, details, synthesis,
@@ -123,13 +122,17 @@ final class FortuneReadingEngine {
             }
             specific.forEach(card -> evidenceIds.add(card.evidence().id()));
         }
-        if (sky.facts().dailyMoon() != null) {
-            var phase = sky.daily().getFirst();
-            text += " 오늘의 달 위상은 " + FortuneReadingText.phase(sky.facts().dailyMoon().phase()).label()
-                    + "이에요. " + sentence(phase.text());
-            evidenceIds.add(phase.id());
+        return withDailyPhase(new Passage(text, List.copyOf(evidenceIds)), sky);
+    }
+
+    private static Passage withDailyPhase(Passage passage, FortuneCelestialReading sky) {
+        if (sky.facts().dailyMoon() == null) {
+            return passage;
         }
-        return new Passage(text, List.copyOf(evidenceIds));
+        var phase = sky.daily().getFirst();
+        String label = FortuneReadingText.phase(sky.facts().dailyMoon().phase()).label();
+        return new Passage(passage.text() + " 오늘의 달 위상은 " + label + "이에요. " + sentence(phase.text()),
+                Stream.concat(passage.evidenceIds().stream(), Stream.of(phase.id())).toList());
     }
 
     private static String noSpecificEvidence(String topic) {
@@ -160,10 +163,10 @@ final class FortuneReadingEngine {
         };
     }
 
-    private static CardDetail detail(Card card, FortuneCelestialReading sky, boolean reconnectionSpread) {
-        var role = roleText(card, reconnectionSpread);
+    private static CardDetail detail(Card card, FortuneCelestialReading sky, boolean reconnection) {
+        var role = roleText(card, reconnection);
         var item = card.evidence();
-        String roleMeaning = item == null || reconnectionSpread ? role.purpose() : role.purpose() + " "
+        String roleMeaning = item == null || reconnection ? role.purpose() : role.purpose() + " "
                 + roleMeaning(card.slot().role(), card.theme());
         if (card.policy() == TarotInterpretationPolicy.GENERAL_FALLBACK) {
             roleMeaning = "이 주제의 전용 문장이 없어 카드의 기본 해석을 참고해요. " + roleMeaning;
@@ -332,9 +335,9 @@ final class FortuneReadingEngine {
         return null;
     }
 
-    private static Reflection reflection(Card card, boolean reconnectionSpread) {
-        var role = roleText(card, reconnectionSpread);
-        if (reconnectionSpread) {
+    private static Reflection reflection(Card card, boolean reconnection) {
+        var role = roleText(card, reconnection);
+        if (reconnection) {
             var evidenceIds = card.evidence() == null ? List.<String>of() : List.of(card.evidence().id());
             return new Reflection(card.slot().role(), role.question(), role.action(), evidenceIds);
         }
@@ -346,9 +349,15 @@ final class FortuneReadingEngine {
         return new Reflection(card.slot().role(), question, role.action(), List.of(card.evidence().id()));
     }
 
-    private static FortuneReadingText.RoleText roleText(Card card, boolean reconnectionSpread) {
+    private static FortuneReadingText.RoleText roleText(Card card, boolean reconnection) {
         var role = card.slot().role();
-        return reconnectionSpread ? FortuneReadingText.reconnectionRole(role) : FortuneReadingText.role(role);
+        if (reconnection) {
+            return FortuneReadingText.reconnectionRole(role);
+        }
+        if (role == Role.OPPORTUNITY && card.topic() == ReadingTopic.MONEY) {
+            return FortuneReadingText.moneyOpportunity();
+        }
+        return FortuneReadingText.role(role);
     }
 
     private static String label(Card card) {
@@ -360,10 +369,10 @@ final class FortuneReadingEngine {
     }
 
     private record Card(SpreadSelection slot, TarotInterpretationPolicy policy, Evidence evidence, String symbolism,
-                        List<String> editorialTags) {
+                        List<String> editorialTags, ReadingTopic topic) {
         String theme() {
             return editorialTags.isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "")
-                    : FortuneReadingText.cardThemeLabel(slot.card(), editorialTags.getFirst());
+                    : FortuneReadingText.cardThemeLabel(slot.card(), topic, editorialTags.getFirst());
         }
     }
 

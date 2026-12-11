@@ -9,12 +9,19 @@ import dev.stararchive.api.domain.ZodiacMotion.Sign;
 final class FortuneReadingText {
     private FortuneReadingText() {}
 
-    static String cardThemeLabel(Selection card, String tag) {
+    static String cardThemeLabel(Selection card, ReadingTopic topic, String tag) {
         if (card.cardId().equals("SWQU") && card.orientation() == TarotOrientation.UPRIGHT && tag.equals("슬픔")) {
             return "떨어져 지내며 생긴 아쉬움";
         }
         if (card.cardId().equals("PEKI") && card.orientation() == TarotOrientation.REVERSED && tag.equals("자원남용")) {
             return "자원과 권한이 한쪽에 몰린 지점";
+        }
+        if (card.cardId().equals("MA14") && card.orientation() == TarotOrientation.REVERSED && tag.equals("조율")) {
+            return "함께 섞기 어려운 요구";
+        }
+        if (card.cardId().equals("CU05") && card.orientation() == TarotOrientation.REVERSED
+                && topic == ReadingTopic.CAREER && tag.equals("관계재검토")) {
+            return "다시 논의되는 업무 제안";
         }
         return themeLabel(tag);
     }
@@ -123,8 +130,21 @@ final class FortuneReadingText {
         };
     }
 
+    static RoleText moneyOpportunity() {
+        return new RoleText("열어볼 기회",
+                "관심 있는 제안에 어떤 비용과 조건이 붙는지 살피는 자리예요.",
+                "관심 있는 제안이 있다면 가격표나 계약서에서 비용과 적용 조건을 찾아 적어 보세요. 확인하지 못한 항목은 따로 표시해 보세요.",
+                "이 제안에서 금액이나 적용 조건이 아직 분명하지 않은 항목은 무엇인가요?",
+                "금액이나 적용 조건을 확인할 자료 한 가지를 골라 보세요.");
+    }
+
     static RoleText reconnectionRole(Role role) {
         return switch (role) {
+            case TODAY -> new RoleText("오늘의 카드",
+                    "상대가 직접 밝힌 연락 범위와 내가 바라는 것을 구분해 보는 자리예요.",
+                    "이미 들은 말과 내 해석을 따로 적어 보세요. 상대가 요청한 거리를 존중하며 내 생활에서 챙길 일 하나를 골라 보세요.",
+                    "상대에게 연락하지 않고 오늘 챙길 수 있는 일은 무엇인가요?",
+                    "내 일정에서 혼자 할 수 있는 일 하나를 정해 보세요.");
             case YEAR_THEME -> new RoleText("올해의 주제",
                     "지난 관계를 돌아볼 때 지키고 싶은 기준을 찾는 자리예요.",
                     "상대가 직접 밝힌 연락 범위와 내가 바라는 관계를 따로 적어 보세요.",
@@ -138,7 +158,7 @@ final class FortuneReadingText {
             case ACTION_DIRECTION -> new RoleText("실천 방향",
                     "상대가 요청한 거리를 존중하면서 내 생활에서 정리할 일을 고르는 자리예요.",
                     "지금 확인된 합의와 여전히 남은 기대를 구분해 보세요. 상대에게 연락하지 않아도 정리할 수 있는 일을 살펴보세요.",
-                    "연락을 하지 않고도 오늘 정리할 수 있는 일은 무엇인가요?",
+                    "연락을 하지 않고도 지금 정리할 수 있는 일은 무엇인가요?",
                     "상대에게 연락하지 않아도 할 수 있는 일 한 가지를 내 일정에 적어 보세요.");
             case PAST -> new RoleText("과거",
                     "이전 관계에서 직접 들은 말과 당시 내 바람을 구분해 보는 자리예요.",
@@ -165,7 +185,6 @@ final class FortuneReadingText {
                     "상대가 밝힌 연락 범위를 존중하면서 지금 내 일상에서 정리하고 싶은 일을 떠올려 보세요.",
                     "상대의 답을 기다리는 것과 별개로 이번 주에 정리하고 싶은 일은 무엇인가요?",
                     "상대에게 연락하지 않아도 할 수 있는 일 하나를 골라 이번 주에 할 시간을 적어 보세요.");
-            case TODAY -> role(role);
         };
     }
 
@@ -197,6 +216,17 @@ final class FortuneReadingText {
             case LAST_QUARTER -> new Motif("하현달", "시간과 에너지를 쓰는 일 중 한 가지를 덜어 내는 것");
             case WANING_CRESCENT -> new Motif("그믐달", "마무리할 일과 다음에 다시 볼 일을 구분하는 것");
         };
+    }
+
+    static String phaseFocus(Phase phase, ReadingTopic topic) {
+        if (phase == Phase.NEW_MOON || phase == Phase.WAXING_CRESCENT) {
+            return switch (topic) {
+                case RECONNECTION -> "상대에게 연락하지 않고 내 생활에서 정리할 일을 하나 고르는 것";
+                case MONEY -> "돈을 쓰거나 약속하기 전에 금액과 조건을 확인하는 것";
+                default -> phase(phase).focus();
+            };
+        }
+        return phase(phase).focus();
     }
 
     record RoleText(String label, String purpose, String example, String question, String action) {}

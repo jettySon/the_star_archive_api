@@ -20,7 +20,7 @@ import java.util.Set;
 
 record FortuneCelestialReading(Celestial facts, List<Evidence> natal, List<Evidence> daily) {
     static FortuneCelestialReading resolve(Natal input, Instant at, EphemerisPort ephemeris,
-                                           PublishedRelease release, List<String> tarotTags) {
+                                           PublishedRelease release, List<String> tarotTags, ReadingTopic topic) {
         var natalFacts = new ArrayList<NatalFact>();
         natalFacts.add(new NatalFact("FACT:NATAL:SUN", Body.SUN, input.sunSign(), "CLIENT_DERIVED"));
         var moonSign = input.effectiveMoonSign();
@@ -40,9 +40,9 @@ record FortuneCelestialReading(Celestial facts, List<Evidence> natal, List<Evide
         var transits = aspect == null ? List.<TransitFact>of() : List.of(aspect);
         var published = ReadingEngine.astrologyEvidence(rules, moon, transits, tarotTags);
         var daily = new ArrayList<Evidence>();
-        var motif = FortuneReadingText.phase(moon.phase());
+        var focus = FortuneReadingText.phaseFocus(moon.phase(), topic);
         daily.add(firstFor(published, moon.id(), new Evidence("LOCAL:LUNAR_PHASE:" + moon.phase(),
-                EvidenceKind.ASTROLOGY, "오늘의 성찰 초점은 ‘" + motif.focus() + "’이에요.",
+                EvidenceKind.ASTROLOGY, "오늘의 성찰 초점은 ‘" + focus + "’이에요.",
                 List.of(), List.of(), List.of(moon.id()))));
         if (aspect != null) {
             String text = switch (TransitService.Aspect.valueOf(aspect.aspect())) {

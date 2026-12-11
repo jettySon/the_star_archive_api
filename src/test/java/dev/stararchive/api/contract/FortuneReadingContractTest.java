@@ -258,11 +258,15 @@ class FortuneReadingContractTest {
         var lastCard = reading.path("cards").get(positions.size() - 1);
         var lastReflection = reading.path("reflections").get(positions.size() - 1);
 
-        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v5");
+        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-reconnection-v7");
         assertThat(lastCard.path("card").path("cardId").asText()).isEqualTo("MA01");
         assertThat(lastCard.path("lifeExample").asText()).contains("이미 확인한 합의와 내 기대를 따로 적어 보세요.");
         assertThat(lastCard.path("roleMeaning").asText()).doesNotContain("‘재개’", "행동으로 옮길", "시험할 조건");
         assertThat(lastReflection.path("action").asText()).contains("상대에게 연락하지 않아도");
+        assertThat(lastReflection.path("question").asText()).doesNotContain("오늘");
+        if (type == FortuneType.NEW_YEAR_2027) {
+            assertThat(lastReflection.path("question").asText()).contains("지금 정리할 수 있는 일");
+        }
         assertThat(reading.path("synthesis").path("text").asText())
                 .contains("상대가 직접 밝힌 연락 의사", "상대가 요청한 거리를 존중", "상대에게 연락하지 않아도")
                 .doesNotContain("작은 시도를");
@@ -292,7 +296,44 @@ class FortuneReadingContractTest {
         var unsupported = ok(post(request));
         assertThat(unsupported.path("limitations")).extracting(JsonNode::asText).contains("TAROT_SITUATION_UNSUPPORTED");
         assertThat(unsupported.path("synthesis").path("evidenceIds")).hasSize(1);
+        assertThat(unsupported.path("synthesis").path("text").asText()).contains("상대가 요청한 거리를 존중");
         assertThat(unsupported.path("cards").get(0).path("evidenceIds")).isEmpty();
+        assertThat(unsupported.path("reflections").get(0).path("evidenceIds")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "RECONNECTION, 상대에게 연락하지 않고 내 생활에서 정리할 일을 하나 고르는 것",
+            "MONEY, 돈을 쓰거나 약속하기 전에 금액과 조건을 확인하는 것",
+            "GENERAL, 지금 할 수 있는 작은 첫 시도를 고르는 것"
+    })
+    void dailyCrescentConnectsToTheSelectedTopic(String topic, String phaseFocus) {
+        String id = drawWithKnownLayout(FortuneType.DAILY);
+        ok(choose(id, List.of(2)));
+        var request = request(id, "2026-12-11T05:51:00Z", Map.of("sunSign", "VIRGO"));
+        request.put("topic", topic);
+        var reading = ok(post(request));
+        assertThat(reading.path("celestial").path("dailyMoon").path("phase").asText()).isEqualTo("WAXING_CRESCENT");
+        assertThat(reading.path("synthesis").path("text").asText()).contains(phaseFocus);
+        assertThat(reading.path("synthesis").path("evidenceIds")).extracting(JsonNode::asText)
+                .containsExactly("TAROT:MA01:REVERSED", "LOCAL:LUNAR_PHASE:WAXING_CRESCENT");
+        assertThat(reading.path("cards").get(0).path("celestialConnections").toString()).contains(phaseFocus);
+        verifyReferences(reading);
+    }
+
+    @Test
+    void newYearMoneyOpportunityUsesCostAndTermsBeforeAction() {
+        String id = drawWithKnownLayout(FortuneType.NEW_YEAR_2027);
+        ok(choose(id, List.of(2, 4, 5)));
+        var request = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        request.put("topic", "MONEY");
+        var reading = ok(post(request));
+        var opportunity = reading.path("cards").get(1);
+        assertThat(opportunity.path("lifeExample").asText()).contains("가격표나 계약서", "비용과 적용 조건")
+                .doesNotContain("짧은 체험");
+        assertThat(reading.path("reflections").get(1).path("action").asText())
+                .contains("금액이나 적용 조건을 확인할 자료");
+        verifyReferences(reading);
     }
 
     @Test
@@ -437,14 +478,16 @@ class FortuneReadingContractTest {
         var tarot = StreamSupport.stream(reading.path("evidence").spliterator(), false)
                 .filter(item -> item.path("id").asText().equals("TAROT:CUKN:REVERSED")).findFirst().orElseThrow();
         assertThat(tarot.path("tags")).extracting(JsonNode::asText).containsExactly("과장", "조건검증");
-        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-v5");
+        assertThat(reading.path("versions").path("templates").asText()).isEqualTo("ko-fortune-v7");
         verifyReferences(reading);
     }
 
     @ParameterizedTest
     @CsvSource({
             "SWQU, UPRIGHT, 슬픔, 떨어져 지내며 생긴 아쉬움, 슬픔",
-            "PEKI, REVERSED, 자원남용, 자원과 권한이 한쪽에 몰린 지점, 필요 이상으로 쓰고 있는 자원"
+            "PEKI, REVERSED, 자원남용, 자원과 권한이 한쪽에 몰린 지점, 필요 이상으로 쓰고 있는 자원",
+            "MA14, UPRIGHT, 조율, 서로 다른 요구의 균형, 함께 섞기 어려운 요구",
+            "MA14, REVERSED, 조율, 함께 섞기 어려운 요구, 서로 다른 요구의 균형"
     })
     void displaysEditorialPhrasesForTheReviewedCardDirections(String cardId, TarotOrientation orientation,
                                                               String rawTag, String phrase, String previousLabel) {
@@ -461,6 +504,27 @@ class FortuneReadingContractTest {
         var tarot = StreamSupport.stream(reading.path("evidence").spliterator(), false)
                 .filter(item -> item.path("id").asText().equals(evidenceId)).findFirst().orElseThrow();
         assertThat(tarot.path("tags")).extracting(JsonNode::asText).contains(rawTag);
+        verifyReferences(reading);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "CAREER, 다시 논의되는 업무 제안, 관계에서 다시 살펴볼 점",
+            "ROMANCE, 관계에서 다시 살펴볼 점, 다시 논의되는 업무 제안"
+    })
+    void displaysTheReversedFiveOfCupsThemeForTheSelectedTopic(String topic, String expected, String other) {
+        String id = drawWithKnownLayout(FortuneType.DAILY, Set.of("CU05"));
+        ok(choose(id, List.of(deck.cardIds().indexOf("CU05") + 1)));
+        var input = request(id, SAMPLE_AT, Map.of("sunSign", "VIRGO"));
+        input.put("topic", topic);
+        var reading = ok(post(input));
+
+        for (var text : List.of(reading.path("cards").get(0).path("roleMeaning"),
+                reading.path("reflections").get(0).path("question"))) {
+            assertThat(text.asText()).contains(expected).doesNotContain("‘" + other + "’");
+        }
+        assertThat(reading.path("evidence")).filteredOn(item -> item.path("id").asText().equals("TAROT:CU05:REVERSED"))
+                .extracting(item -> item.path("tags").get(0).asText()).containsExactly("관계재검토");
         verifyReferences(reading);
     }
 
@@ -604,6 +668,7 @@ class FortuneReadingContractTest {
                 case "SW06" -> orientation == TarotOrientation.REVERSED ? List.of("공개") : List.of("이동");
                 case "CUKN" -> orientation == TarotOrientation.REVERSED ? List.of("조건검증", "과장") : List.of("제안");
                 case "MA14" -> List.of("조율", "절제");
+                case "CU05" -> orientation == TarotOrientation.REVERSED ? List.of("관계재검토", "회복") : List.of("아쉬움");
                 case "SWQU" -> List.of("슬픔", "분리");
                 case "PEKI" -> List.of("자원남용", "권한점검");
                 default -> List.of("준비");
