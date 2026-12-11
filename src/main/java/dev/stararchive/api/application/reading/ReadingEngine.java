@@ -255,8 +255,12 @@ final class ReadingEngine {
     }
 
     static List<String> tags(List<String> tags) {
+        return tagsInEditorialOrder(tags).stream().sorted().toList();
+    }
+
+    static List<String> tagsInEditorialOrder(List<String> tags) {
         return tags.stream().map(tag -> Normalizer.normalize(tag, Normalizer.Form.NFKC).strip()
-                .toLowerCase(Locale.ROOT)).distinct().sorted().toList();
+                .toLowerCase(Locale.ROOT)).distinct().toList();
     }
 
     private static List<TextBlock> blocks(ReadingTopic topic, List<Evidence> evidence, List<String> common,

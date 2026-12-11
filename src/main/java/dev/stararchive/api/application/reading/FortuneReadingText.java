@@ -1,11 +1,23 @@
 package dev.stararchive.api.application.reading;
 
+import dev.stararchive.api.application.draw.TarotDrawService.Selection;
 import dev.stararchive.api.domain.FortuneType.Role;
 import dev.stararchive.api.domain.LunarPhase.Phase;
+import dev.stararchive.api.domain.TarotOrientation;
 import dev.stararchive.api.domain.ZodiacMotion.Sign;
 
 final class FortuneReadingText {
     private FortuneReadingText() {}
+
+    static String cardThemeLabel(Selection card, String tag) {
+        if (card.cardId().equals("SWQU") && card.orientation() == TarotOrientation.UPRIGHT && tag.equals("슬픔")) {
+            return "떨어져 지내며 생긴 아쉬움";
+        }
+        if (card.cardId().equals("PEKI") && card.orientation() == TarotOrientation.REVERSED && tag.equals("자원남용")) {
+            return "자원과 권한이 한쪽에 몰린 지점";
+        }
+        return themeLabel(tag);
+    }
 
     static String themeLabel(String tag) {
         return switch (tag) {
@@ -15,6 +27,66 @@ final class FortuneReadingText {
             case "과잉관찰" -> "직접 확인한 사실과 전해 들은 말의 구분";
             case "기대조정" -> "지금 확인할 수 있는 작은 성과";
             case "비용" -> "범위를 넓힐 때 드는 시간과 자원";
+            case "절도" -> "절제";
+            case "조율" -> "서로 다른 요구의 균형";
+            case "조건검증" -> "표현과 확인된 조건의 차이";
+            case "과장" -> "말과 실제로 확인한 내용의 차이";
+            case "재평가" -> "지금도 중요하게 느끼는 점";
+            case "떠남" -> "중요하게 느껴지는 것이 달라진 지점";
+            case "엄격함" -> "원칙을 지키며 예외를 살피는 기준";
+            case "관용" -> "원칙과 예외의 균형";
+            case "장애" -> "진행이 막힌 지점";
+            case "손실" -> "선택에 따르는 비용";
+            case "수치감" -> "스스로를 몰아붙이는 마음";
+            case "의심" -> "확인된 사실과 추측의 구분";
+            case "감정강도" -> "감정의 강도";
+            case "공감경계" -> "공감하면서 지킬 경계";
+            case "공동성취" -> "함께 이룬 성과";
+            case "공동자원" -> "함께 쓰는 자원";
+            case "공동책임" -> "함께 맡은 책임";
+            case "과신점검" -> "자신 있게 짐작한 부분";
+            case "과잉기대" -> "기대가 커진 부분";
+            case "관계재검토" -> "관계에서 다시 살펴볼 점";
+            case "관점전환" -> "다른 관점에서 볼 여지";
+            case "구조점검" -> "문제를 만들거나 막는 조건";
+            case "권한남용" -> "권한이 지나치게 쓰인 장면";
+            case "권한점검" -> "권한이 쓰이는 방식";
+            case "기대차" -> "서로 다른 기대";
+            case "남은자원" -> "지금 활용할 수 있는 자원";
+            case "다음단계" -> "다음 단계";
+            case "목표재정렬" -> "목표의 우선순위";
+            case "물적기반" -> "자원을 쓸 수 있는 조건";
+            case "반복점검" -> "반복해서 확인할 기준";
+            case "부담배분" -> "부담을 나누는 방식";
+            case "사실확인" -> "직접 확인한 사실";
+            case "새로운관심" -> "새로 생긴 관심";
+            case "생활돌봄" -> "일상에서 챙길 일";
+            case "소문검증" -> "전해 들은 말의 출처";
+            case "소식검증" -> "들은 소식에서 확인할 점";
+            case "속도조절" -> "감당할 수 있는 속도";
+            case "승부의비용" -> "이기려 할 때 드는 비용";
+            case "시야확인" -> "미처 보지 못한 조건";
+            case "위험노출" -> "주의할 조건";
+            case "인정불안" -> "인정받고 싶은 마음과 걱정";
+            case "일시완화" -> "잠시 나아진 점";
+            case "자원관리" -> "자원을 쓰고 남기는 방식";
+            case "자원남용" -> "필요 이상으로 쓰고 있는 자원";
+            case "자원불안" -> "쓸 수 있는 자원에 대한 걱정";
+            case "작은성취" -> "작게 이룬 성과";
+            case "잠정균형" -> "당분간 유지할 균형";
+            case "장기기반" -> "오래 지킬 수 있는 기반";
+            case "전환비용" -> "방식을 바꿀 때 드는 비용";
+            case "전환저항" -> "방식을 바꾸기 어려운 이유";
+            case "정보검증" -> "정보를 확인할 기준";
+            case "정서균형" -> "감정과 현실 사이의 균형";
+            case "정서변동" -> "달라지는 감정";
+            case "정서정리" -> "감정을 정리할 여유";
+            case "정서표현" -> "감정을 전하는 방식";
+            case "조건확인" -> "확인된 조건과 남은 합의";
+            case "준비부족" -> "아직 준비가 필요한 부분";
+            case "학습점검" -> "배우는 과정에서 확인할 점";
+            case "함께즐김" -> "함께 나누는 즐거움";
+            case "해석차" -> "같은 일을 다르게 본 부분";
             default -> tag;
         };
     }

@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,8 +44,12 @@ final class FortuneReadingEngine {
         var cards = draw.selections().stream().map(slot -> {
             var meaning = ReadingEngine.tarotMeaning(slot.card(), release);
             var interpretation = ReadingEngine.tarotInterpretation(slot.card(), meaning, request.topic(), limitations);
-            return new Card(slot, interpretation.policy(), interpretation.evidence(),
-                    interpretation.evidence() == null ? null : meaning.summary());
+            var evidence = interpretation.evidence();
+            return evidence == null
+                    ? new Card(slot, interpretation.policy(), null, null, List.of())
+                    : new Card(slot, interpretation.policy(), evidence, meaning.summary(),
+                            ReadingEngine.tagsInEditorialOrder(meaning.tags()).stream()
+                                    .filter(tag -> !tag.isBlank()).toList());
         }).toList();
         var tarot = cards.stream().map(Card::evidence).filter(Objects::nonNull).toList();
         var tags = tarot.stream().flatMap(item -> item.tags().stream()).distinct().toList();
@@ -54,12 +59,12 @@ final class FortuneReadingEngine {
         var period = period(draw.fortuneType(), at);
         var coverage = at == null ? null : ephemeris.coverage();
         var versions = new Versions(draw.deckVersion(), release.version(), release.contentSha256(),
-                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v3" : "ko-fortune-v3",
+                "fortune-evidence-v1", reconnectionSpread ? "ko-fortune-reconnection-v5" : "ko-fortune-v5",
                 coverage == null ? null : coverage.engine(),
                 coverage == null ? null : coverage.engineVersion(), coverage == null ? null : coverage.coordinateFrame(),
                 coverage == null ? null : coverage.timeConvention(),
                 sky.facts().dailyNatalMoonAspect() == null ? null : TransitService.RULE_SET);
-        var shared = sharedTheme(tarot);
+        var shared = sharedTheme(cards);
         String duration = switch (draw.fortuneType()) {
             case DAILY -> "기준일은 " + period.startDate() + " (KST)예요.";
             case NEW_YEAR_2027 -> "2027년 한 해의 선택을 살펴봐요.";
@@ -102,7 +107,7 @@ final class FortuneReadingEngine {
         }
         var lead = specific.getFirst();
         return new Passage(duration + " ‘" + label(lead) + "’ 자리의 " + topic + " 단서예요. "
-                + sentence(lead.evidence().text()), List.of(lead.evidence().id()));
+                + quotedReading(lead.evidence().text()), List.of(lead.evidence().id()));
     }
 
     private static Passage topicSynthesis(List<Card> specific, String topic, FortuneCelestialReading sky) {
@@ -110,7 +115,7 @@ final class FortuneReadingEngine {
         String text = noSpecificEvidence(topic);
         if (!specific.isEmpty()) {
             text = specific.stream().map(card -> "‘" + label(card) + "’ 자리의 단서예요. "
-                    + sentence(card.evidence().text())).collect(Collectors.joining(" "));
+                    + quotedReading(card.evidence().text())).collect(Collectors.joining(" "));
             if (specific.size() > 1) {
                 text += "직장".equals(topic)
                         ? " 각 자리에서 나온 단서를 바탕으로 먼저 확인할 업무 조건과 내가 할 다음 행동을 하나씩 골라 보세요."
@@ -165,7 +170,7 @@ final class FortuneReadingEngine {
         }
         String example = role.example();
         if (item != null && !item.text().equals(card.symbolism())) {
-            example = sentence(item.text()) + " " + example;
+            example = quotedReading(item.text()) + " " + example;
         }
         var connections = new ArrayList<Passage>();
         for (int index = 0; index < sky.natal().size(); index++) {
@@ -188,6 +193,10 @@ final class FortuneReadingEngine {
         return new CardDetail(card.slot().role(), role.label(), card.slot().card(), card.policy(), symbolism,
                 roleMeaning, example, List.copyOf(connections),
                 item == null ? List.of() : List.of(item.id()));
+    }
+
+    private static String quotedReading(String text) {
+        return "“" + sentence(text) + "”";
     }
 
     private static String sentence(String text) {
@@ -215,8 +224,8 @@ final class FortuneReadingEngine {
         if (tarot == null) {
             return new Passage(text, List.of(celestial.id()));
         }
-        var common = tarot.tags().stream().filter(celestial.tags()::contains).findFirst();
-        var tension = tension(tarot, celestial);
+        var common = card.editorialTags().stream().filter(celestial.tags()::contains).findFirst();
+        var tension = tension(card.editorialTags(), celestial.tags());
         if (common.isPresent()) {
             text = anchor + "의 상징과 " + roleLabel + " 자리는 ‘" + themeLabel(common.get()) + "’에서 만나요. "
                     + celestial.text();
@@ -267,7 +276,7 @@ final class FortuneReadingEngine {
                 if (right.evidence() == null) {
                     continue;
                 }
-                var tension = tension(left.evidence(), right.evidence());
+                var tension = tension(left.editorialTags(), right.editorialTags());
                 if (tension != null) {
                     String common = shared == null ? "" : "여러 카드에 나타난 ‘" + themeLabel(shared) + "’도 함께 살펴보세요. ";
                     return new Passage("‘" + label(left) + "’ 자리에선 " + themeLabel(tension.first()) + ", ‘" + label(right)
@@ -304,18 +313,17 @@ final class FortuneReadingEngine {
                 + "’에 관해 다음 선택에 앞서 확인할 조건을 하나 정해 보세요.", evidenceIds);
     }
 
-    private static String sharedTheme(List<Evidence> tarot) {
-        var counts = tarot.stream().flatMap(item -> item.tags().stream())
-                .collect(Collectors.groupingBy(tag -> tag, Collectors.counting()));
+    private static String sharedTheme(List<Card> cards) {
+        var counts = cards.stream().flatMap(card -> card.editorialTags().stream())
+                .collect(Collectors.groupingBy(tag -> tag, LinkedHashMap::new, Collectors.counting()));
         return counts.entrySet().stream().filter(entry -> entry.getValue() > 1)
-                .sorted(Comparator.<Map.Entry<String, Long>>comparingLong(Map.Entry::getValue)
-                        .reversed().thenComparing(Map.Entry::getKey))
+                .sorted(Comparator.<Map.Entry<String, Long>>comparingLong(Map.Entry::getValue).reversed())
                 .map(Map.Entry::getKey).findFirst().orElse(null);
     }
 
-    private static ThemePair tension(Evidence first, Evidence second) {
-        for (String left : first.tags()) {
-            for (String right : second.tags()) {
+    private static ThemePair tension(List<String> first, List<String> second) {
+        for (String left : first) {
+            for (String right : second) {
                 if (ReadingEngine.opposes(left, right)) {
                     return new ThemePair(left, right);
                 }
@@ -351,10 +359,11 @@ final class FortuneReadingEngine {
         return evidence.stream().map(Evidence::id).toList();
     }
 
-    private record Card(SpreadSelection slot, TarotInterpretationPolicy policy, Evidence evidence, String symbolism) {
+    private record Card(SpreadSelection slot, TarotInterpretationPolicy policy, Evidence evidence, String symbolism,
+                        List<String> editorialTags) {
         String theme() {
-            return evidence.tags().isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "")
-                    : themeLabel(evidence.tags().getFirst());
+            return editorialTags.isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "")
+                    : FortuneReadingText.cardThemeLabel(slot.card(), editorialTags.getFirst());
         }
     }
 
