@@ -5,7 +5,9 @@ import static dev.stararchive.api.application.reading.FortuneReadingText.themeLa
 import dev.stararchive.api.application.chart.TransitService;
 import dev.stararchive.api.application.draw.FortuneDrawService.DrawView;
 import dev.stararchive.api.application.draw.FortuneDrawService.SpreadSelection;
+import dev.stararchive.api.application.draw.TarotDrawService.Selection;
 import dev.stararchive.api.application.port.EphemerisPort;
+import dev.stararchive.api.application.port.KnowledgeReleasePort.CardDisplayLabel;
 import dev.stararchive.api.application.port.KnowledgeReleasePort.PublishedRelease;
 import dev.stararchive.api.application.reading.FortuneReadingSnapshot.CardDetail;
 import dev.stararchive.api.application.reading.FortuneReadingSnapshot.Passage;
@@ -44,11 +46,13 @@ final class FortuneReadingEngine {
             var meaning = ReadingEngine.tarotMeaning(slot.card(), release);
             var interpretation = ReadingEngine.tarotInterpretation(slot.card(), meaning, request.topic(), limitations);
             var evidence = interpretation.evidence();
-            return evidence == null
-                    ? new Card(slot, interpretation.policy(), null, null, List.of(), request.topic())
-                    : new Card(slot, interpretation.policy(), evidence, meaning.summary(),
-                            ReadingEngine.tagsInEditorialOrder(meaning.tags()).stream()
-                                    .filter(tag -> !tag.isBlank()).toList(), request.topic());
+            if (evidence == null) {
+                return new Card(slot, interpretation.policy(), null, null, List.of(), request.topic(), null);
+            }
+            var tags = ReadingEngine.tagsInEditorialOrder(meaning.tags()).stream()
+                    .filter(tag -> !tag.isBlank()).toList();
+            return new Card(slot, interpretation.policy(), evidence, meaning.summary(), tags, request.topic(),
+                    cardTheme(slot.card(), request.topic(), tags, evidence, release.cardDisplayLabels()));
         }).toList();
         var tarot = cards.stream().map(Card::evidence).filter(Objects::nonNull).toList();
         var tags = tarot.stream().flatMap(item -> item.tags().stream()).distinct().toList();
@@ -85,6 +89,20 @@ final class FortuneReadingEngine {
         return new FortuneReadingSnapshot(request.requestId(), draw.expiresAt(), draw.fortuneType(), period,
                 request.topic(), "REFLECTION", versions, summary, details, synthesis,
                 sky.facts(), evidence, ReadingEngine.sources(release, evidence), List.copyOf(limitations), reflections);
+    }
+
+    private static String cardTheme(Selection card, ReadingTopic topic, List<String> tags,
+                                    Evidence evidence, List<CardDisplayLabel> labels) {
+        if (tags.isEmpty()) {
+            return evidence.text().replaceFirst("[.。!?].*$", "");
+        }
+        var lead = tags.getFirst();
+        return labels.stream()
+                .filter(label -> label.cardId().equals(card.cardId()) && label.orientation() == card.orientation()
+                        && label.tag().equals(lead) && (label.topic() == null || label.topic() == topic))
+                .min(Comparator.comparing(label -> label.topic() == null))
+                .map(CardDisplayLabel::label)
+                .orElseGet(() -> themeLabel(lead));
     }
 
     private static Passage summary(String duration, List<Card> cards, List<Evidence> tarot, String shared) {
@@ -369,12 +387,7 @@ final class FortuneReadingEngine {
     }
 
     private record Card(SpreadSelection slot, TarotInterpretationPolicy policy, Evidence evidence, String symbolism,
-                        List<String> editorialTags, ReadingTopic topic) {
-        String theme() {
-            return editorialTags.isEmpty() ? evidence.text().replaceFirst("[.。!?].*$", "")
-                    : FortuneReadingText.cardThemeLabel(slot.card(), topic, editorialTags.getFirst());
-        }
-    }
+                        List<String> editorialTags, ReadingTopic topic, String theme) {}
 
     private record ThemePair(String first, String second) {}
 }

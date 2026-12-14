@@ -11,6 +11,7 @@
 .vscode/
 
 # Local project plans, private references and work notes.
+*.display-labels.json
 /.local/
 /harness/private/
 /harness/reports/

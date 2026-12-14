@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.stararchive.api.application.port.EphemerisPort;
 import dev.stararchive.api.application.port.FortuneDrawStore;
 import dev.stararchive.api.application.port.KnowledgeReleasePort;
+import dev.stararchive.api.application.port.KnowledgeReleasePort.CardDisplayLabel;
+import dev.stararchive.api.application.reading.ReadingTopic;
 import dev.stararchive.api.application.port.KnowledgeReleasePort.PublishedRelease;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import dev.stararchive.api.domain.FortuneDrawSession;
@@ -484,10 +486,10 @@ class FortuneReadingContractTest {
 
     @ParameterizedTest
     @CsvSource({
-            "SWQU, UPRIGHT, 슬픔, 떨어져 지내며 생긴 아쉬움, 슬픔",
-            "PEKI, REVERSED, 자원남용, 자원과 권한이 한쪽에 몰린 지점, 필요 이상으로 쓰고 있는 자원",
-            "MA14, UPRIGHT, 조율, 서로 다른 요구의 균형, 함께 섞기 어려운 요구",
-            "MA14, REVERSED, 조율, 함께 섞기 어려운 요구, 서로 다른 요구의 균형"
+            "SWQU, UPRIGHT, 슬픔, 가상 소드 카드 표시, 슬픔",
+            "PEKI, REVERSED, 자원남용, 가상 펜타클 카드 표시, 필요 이상으로 쓰고 있는 자원",
+            "MA14, UPRIGHT, 조율, 서로 다른 요구의 균형, 가상 메이저 카드 표시",
+            "MA14, REVERSED, 조율, 가상 메이저 카드 표시, 서로 다른 요구의 균형"
     })
     void displaysEditorialPhrasesForTheReviewedCardDirections(String cardId, TarotOrientation orientation,
                                                               String rawTag, String phrase, String previousLabel) {
@@ -509,8 +511,8 @@ class FortuneReadingContractTest {
 
     @ParameterizedTest
     @CsvSource({
-            "CAREER, 다시 논의되는 업무 제안, 관계에서 다시 살펴볼 점",
-            "ROMANCE, 관계에서 다시 살펴볼 점, 다시 논의되는 업무 제안"
+            "CAREER, 가상 직장 주제 표시, 관계에서 다시 살펴볼 점",
+            "ROMANCE, 관계에서 다시 살펴볼 점, 가상 직장 주제 표시"
     })
     void displaysTheReversedFiveOfCupsThemeForTheSelectedTopic(String topic, String expected, String other) {
         String id = drawWithKnownLayout(FortuneType.DAILY, Set.of("CU05"));
@@ -627,8 +629,14 @@ class FortuneReadingContractTest {
                             List.of("실행"), citations),
                     new AstrologyRule("fixture-moon-conjunction", "ASPECT.CONJUNCTION",
                             "오늘 느낀 요구와 평소 익숙한 대응이 만난 순간을 돌아보세요.", List.of("관찰"), citations));
+            var labels = List.of(
+                    new CardDisplayLabel("SWQU", TarotOrientation.UPRIGHT, "슬픔", null, "가상 소드 카드 표시"),
+                    new CardDisplayLabel("PEKI", TarotOrientation.REVERSED, "자원남용", null, "가상 펜타클 카드 표시"),
+                    new CardDisplayLabel("MA14", TarotOrientation.REVERSED, "조율", null, "가상 메이저 카드 표시"),
+                    new CardDisplayLabel("CU05", TarotOrientation.REVERSED, "관계재검토", ReadingTopic.CAREER,
+                            "가상 직장 주제 표시"));
             var release = new PublishedRelease("synthetic-fortune-v1", "f".repeat(64),
-                    new KnowledgeContent(List.of(source), cards, rules));
+                    new KnowledgeContent(List.of(source), cards, rules), labels);
             return () -> Optional.of(release);
         }
 

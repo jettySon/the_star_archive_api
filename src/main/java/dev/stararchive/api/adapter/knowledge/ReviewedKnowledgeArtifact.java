@@ -3,7 +3,9 @@ package dev.stararchive.api.adapter.knowledge;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import dev.stararchive.api.application.port.KnowledgeReleasePort.CardDisplayLabel;
 import dev.stararchive.api.application.port.KnowledgeReleasePort.PublishedRelease;
+import dev.stararchive.api.application.reading.ReadingTopic;
 import dev.stararchive.api.application.port.KnowledgeReleasePort.ReleaseUnavailable;
 import dev.stararchive.api.domain.KnowledgeContent;
 import dev.stararchive.api.domain.KnowledgeContent.Citation;
@@ -13,6 +15,7 @@ import dev.stararchive.api.domain.TarotDeck;
 import dev.stararchive.api.domain.TarotOrientation;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -61,10 +64,39 @@ final class ReviewedKnowledgeArtifact {
             if (!validContent(artifact.content())) {
                 throw new ReleaseUnavailable("Published release has incomplete or inconsistent content.");
             }
-            return new PublishedRelease(version, expectedSha256, artifact.content());
+            return new PublishedRelease(version, expectedSha256, artifact.content(),
+                    displayLabels(version, expectedSha256, artifact.content()));
         } catch (IOException exception) {
             throw new ReleaseUnavailable("Published release artifact cannot be read.", exception);
         }
+    }
+
+    private List<CardDisplayLabel> displayLabels(String version, String expectedSha256, KnowledgeContent content)
+            throws IOException {
+        byte[] raw;
+        try {
+            raw = Files.readAllBytes(directory.resolve(version + ".display-labels.json"));
+        } catch (NoSuchFileException exception) {
+            return List.of();
+        }
+
+        DisplayLabels artifact = reader.forType(DisplayLabels.class).readValue(treeReader.readTree(raw));
+        if (artifact == null || artifact.schemaVersion() != 1
+                || !expectedSha256.equals(artifact.releaseSha256()) || artifact.labels() == null) {
+            throw new ReleaseUnavailable("Card display labels do not match the published release.");
+        }
+
+        var keys = new HashSet<DisplayLabelKey>();
+        for (var label : artifact.labels()) {
+            if (label == null || !TarotDeck.validCardId(label.cardId()) || label.orientation() == null
+                    || !present(label.tag()) || !present(label.label())
+                    || !keys.add(new DisplayLabelKey(label.cardId(), label.orientation(), label.tag(), label.topic()))
+                    || content.tarot().stream().noneMatch(meaning -> meaning.cardId().equals(label.cardId())
+                            && meaning.orientation() == label.orientation() && meaning.tags().contains(label.tag()))) {
+                throw new ReleaseUnavailable("Card display labels have incomplete or inconsistent content.");
+            }
+        }
+        return artifact.labels();
     }
 
     static boolean validVersion(String version) {
@@ -146,6 +178,10 @@ final class ReviewedKnowledgeArtifact {
     }
 
     private record Artifact(int schemaVersion, String version, Review review, KnowledgeContent content) {}
+
+    private record DisplayLabels(int schemaVersion, String releaseSha256, List<CardDisplayLabel> labels) {}
+
+    private record DisplayLabelKey(String cardId, TarotOrientation orientation, String tag, ReadingTopic topic) {}
 
     private record Review(String authorId, String reviewerId, String editorialDecision, String reviewReference,
                           String rightsDecision, String rightsReference, String caseEvaluation,

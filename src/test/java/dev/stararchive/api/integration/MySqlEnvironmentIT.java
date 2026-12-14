@@ -134,6 +134,12 @@ class MySqlEnvironmentIT {
             jdbc.update("UPDATE knowledge_release SET state = 'REVIEWED' WHERE id = ?", id);
             assertThat(http.getForEntity(KNOWLEDGE_PATH, JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
+            Files.writeString(releaseDirectory.resolve(FIXTURE_VERSION + ".display-labels.json"), """
+                    {"schemaVersion":1,"releaseSha256":"%s","labels":[
+                        {"cardId":"MA00","orientation":"UPRIGHT","tag":"fixture","label":"Fixture only label"},
+                        {"cardId":"MA00","orientation":"REVERSED","tag":"fixture","label":"Fixture only label"}
+                    ]}
+                    """.formatted(checksum));
             jdbc.update("UPDATE knowledge_release SET state = 'PUBLISHED' WHERE id = ?", id);
             var response = http.getForEntity(KNOWLEDGE_PATH, JsonNode.class);
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -142,6 +148,8 @@ class MySqlEnvironmentIT {
             assertThat(response.getBody().path("contentSha256").asText()).isEqualTo(checksum);
             assertThat(response.getBody().path("content").path("tarot")).hasSize(2);
             assertThat(response.getBody().has("review")).isFalse();
+            assertThat(response.getBody().has("cardDisplayLabels")).isFalse();
+            assertThat(response.getBody().toString()).doesNotContain("Fixture only label");
             assertThat(knowledgeStatus()).isEqualTo("PUBLISHED_AVAILABLE");
             verifyReadingUsesThePublishedArtifact();
             verifySpreadUsesThePublishedArtifact();
@@ -159,6 +167,7 @@ class MySqlEnvironmentIT {
         } finally {
             jdbc.update("DELETE FROM knowledge_release WHERE id = ?", id);
             Files.deleteIfExists(artifact);
+            Files.deleteIfExists(releaseDirectory.resolve(FIXTURE_VERSION + ".display-labels.json"));
         }
     }
 
@@ -366,6 +375,7 @@ class MySqlEnvironmentIT {
             var reading = response.getBody();
             assertThat(reading.path("versions").path("knowledge").asText()).isEqualTo(FIXTURE_VERSION);
             assertThat(reading.path("cards").get(0).path("evidenceIds").get(0).asText()).startsWith("TAROT:MA00:");
+            assertThat(reading.path("cards").get(0).path("roleMeaning").asText()).contains("Fixture only label");
             assertThat(reading.path("cards")).extracting(card -> card.path("interpretationPolicy").asText())
                     .containsExactly("GENERAL", "CARD_NOT_IN_RELEASE", "CARD_NOT_IN_RELEASE");
             assertThat(reading.path("synthesis").path("text").asText()).contains("발행 지식에 없어요.");

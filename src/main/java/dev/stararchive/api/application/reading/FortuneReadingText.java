@@ -1,30 +1,11 @@
 package dev.stararchive.api.application.reading;
 
-import dev.stararchive.api.application.draw.TarotDrawService.Selection;
 import dev.stararchive.api.domain.FortuneType.Role;
 import dev.stararchive.api.domain.LunarPhase.Phase;
-import dev.stararchive.api.domain.TarotOrientation;
 import dev.stararchive.api.domain.ZodiacMotion.Sign;
 
 final class FortuneReadingText {
     private FortuneReadingText() {}
-
-    static String cardThemeLabel(Selection card, ReadingTopic topic, String tag) {
-        if (card.cardId().equals("SWQU") && card.orientation() == TarotOrientation.UPRIGHT && tag.equals("슬픔")) {
-            return "떨어져 지내며 생긴 아쉬움";
-        }
-        if (card.cardId().equals("PEKI") && card.orientation() == TarotOrientation.REVERSED && tag.equals("자원남용")) {
-            return "자원과 권한이 한쪽에 몰린 지점";
-        }
-        if (card.cardId().equals("MA14") && card.orientation() == TarotOrientation.REVERSED && tag.equals("조율")) {
-            return "함께 섞기 어려운 요구";
-        }
-        if (card.cardId().equals("CU05") && card.orientation() == TarotOrientation.REVERSED
-                && topic == ReadingTopic.CAREER && tag.equals("관계재검토")) {
-            return "다시 논의되는 업무 제안";
-        }
-        return themeLabel(tag);
-    }
 
     static String themeLabel(String tag) {
         return switch (tag) {

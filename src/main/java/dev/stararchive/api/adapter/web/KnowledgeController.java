@@ -2,6 +2,7 @@ package dev.stararchive.api.adapter.web;
 
 import dev.stararchive.api.application.port.KnowledgeReleasePort;
 import dev.stararchive.api.application.port.KnowledgeReleasePort.ReleaseUnavailable;
+import dev.stararchive.api.domain.KnowledgeContent;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -25,11 +26,15 @@ public final class KnowledgeController {
             if (current.isEmpty()) {
                 return error(HttpStatus.NOT_FOUND, "NO_PUBLISHED_KNOWLEDGE", "No published knowledge release is active.");
             }
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(current.get());
+            var release = current.get();
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(new ReleaseResponse(release.version(), release.contentSha256(), release.content()));
         } catch (ReleaseUnavailable exception) {
             return error(HttpStatus.SERVICE_UNAVAILABLE, "KNOWLEDGE_UNAVAILABLE", "The selected knowledge release is unavailable.");
         }
     }
+
+    private record ReleaseResponse(String version, String contentSha256, KnowledgeContent content) {}
 
     private static ResponseEntity<ProblemDetail> error(HttpStatus status, String code, String detail) {
         var problem = ProblemDetail.forStatusAndDetail(status, detail);
