@@ -7,6 +7,8 @@ import dev.stararchive.api.application.chart.ChartPreviewService;
 import dev.stararchive.api.application.chart.ChartPreviewService.Rejection;
 import dev.stararchive.api.application.chart.ChartPreviewService.TimedPreview;
 import dev.stararchive.api.application.chart.TransitService;
+import dev.stararchive.api.application.port.EphemerisPort;
+import dev.stararchive.api.domain.CelestialPosition.Body;
 import java.util.List;
 import java.util.Set;
 import org.springframework.http.CacheControl;
@@ -23,21 +25,24 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public final class ChartController {
-    private static final Set<String> PREVIEW_FIELDS = Set.of("birthDate", "timeZone", "birthTime", "utcOffset");
+    private static final Set<String> PREVIEW_FIELDS = Set.of("birthDate", "timeZone", "birthTime", "utcOffset", "bodies");
     private static final Set<String> TRANSIT_FIELDS = Set.of("birthDate", "timeZone", "birthTime", "utcOffset", "at");
     private final ChartPreviewService previews;
     private final TransitService transits;
+    private final EphemerisPort ephemeris;
 
-    public ChartController(ChartPreviewService previews, TransitService transits) {
+    public ChartController(ChartPreviewService previews, TransitService transits, EphemerisPort ephemeris) {
         this.previews = previews;
         this.transits = transits;
+        this.ephemeris = ephemeris;
     }
 
     @PostMapping(path = "/api/v1/charts/preview", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> preview(@RequestBody JsonNode body) {
         var birth = RequestJson.birthInput(body, PREVIEW_FIELDS);
-        var chart = birth.time() == null ? previews.dateOnly(birth.date(), birth.zone()) : timedPreview(birth);
+        var bodies = RequestJson.chartBodies(body.path("bodies"), ephemeris);
+        var chart = birth.time() == null ? previews.dateOnly(birth.date(), birth.zone(), bodies) : timedPreview(birth, bodies);
         return success(chart);
     }
 
@@ -50,11 +55,11 @@ public final class ChartController {
         }
         var transitAt = ApiTimestamp.parse(body.path("at").textValue()).orElseThrow(
                 () -> new RequestProblem("INVALID_TIMESTAMP", ApiTimestamp.INPUT_DESCRIPTION));
-        return success(transits.at(timedPreview(birth), transitAt));
+        return success(transits.at(timedPreview(birth, Set.copyOf(ephemeris.coverage().bodies())), transitAt));
     }
 
-    private TimedPreview timedPreview(BirthInput birth) {
-        return previews.timed(birth.date().atTime(birth.time()), birth.zone(), birth.offset(), birth.precision());
+    private TimedPreview timedPreview(BirthInput birth, Set<Body> bodies) {
+        return previews.timed(birth.date().atTime(birth.time()), birth.zone(), birth.offset(), birth.precision(), bodies);
     }
 
     @ExceptionHandler(Rejection.class)

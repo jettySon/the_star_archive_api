@@ -27,18 +27,20 @@ import org.springframework.stereotype.Component;
 
 @Component
 public final class AstronomyEngineEphemeris implements EphemerisPort {
-    private static final Coverage COVERAGE = new Coverage(
-            Instant.parse("1900-01-01T00:00:00Z"),
-            Instant.parse("2051-01-01T00:00:00Z"),
-            List.of(Body.SUN, Body.MOON, Body.MERCURY),
-            "GEOCENTRIC_TRUE_ECLIPTIC_OF_DATE",
-            "UTC_AS_UT_APPROXIMATION",
-            "Astronomy Engine",
-            "2.1.19");
+    private static final Coverage COVERAGE = coverage(List.of(Body.SUN, Body.MOON, Body.MERCURY));
+    private static final Coverage POSITION_COVERAGE =
+            coverage(List.of(Body.SUN, Body.MOON, Body.MERCURY, Body.VENUS, Body.MARS));
     private static final Map<Body, io.github.cosinekitty.astronomy.Body> TARGETS = Map.of(
             Body.SUN, io.github.cosinekitty.astronomy.Body.Sun,
             Body.MOON, io.github.cosinekitty.astronomy.Body.Moon,
-            Body.MERCURY, io.github.cosinekitty.astronomy.Body.Mercury);
+            Body.MERCURY, io.github.cosinekitty.astronomy.Body.Mercury,
+            Body.VENUS, io.github.cosinekitty.astronomy.Body.Venus,
+            Body.MARS, io.github.cosinekitty.astronomy.Body.Mars);
+
+    private static Coverage coverage(List<Body> bodies) {
+        return new Coverage(Instant.parse("1900-01-01T00:00:00Z"), Instant.parse("2051-01-01T00:00:00Z"),
+                bodies, "GEOCENTRIC_TRUE_ECLIPTIC_OF_DATE", "UTC_AS_UT_APPROXIMATION", "Astronomy Engine", "2.1.19");
+    }
 
     @Override
     public Coverage coverage() {
@@ -46,11 +48,16 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
     }
 
     @Override
+    public Coverage positionCoverage() {
+        return POSITION_COVERAGE;
+    }
+
+    @Override
     public List<CelestialPosition> positionsAt(Instant at, Set<Body> bodies) {
         Time time = calculationTime(at);
-        requireBodies(bodies);
+        requireBodies(bodies, POSITION_COVERAGE);
 
-        return COVERAGE.bodies().stream()
+        return POSITION_COVERAGE.bodies().stream()
                 .filter(bodies::contains)
                 .map(body -> {
                     var ecliptic = ecliptic(body, time);
@@ -94,7 +101,7 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
     @Override
     public List<Ingress> zodiacIngresses(Instant fromInclusive, Instant toExclusive, Set<Body> bodies) {
         requireWindow(fromInclusive, toExclusive);
-        requireBodies(bodies);
+        requireBodies(bodies, COVERAGE);
         var events = new ArrayList<Ingress>();
         long before = fromInclusive.minusSeconds(1).toEpochMilli();
         long end = toExclusive.toEpochMilli();
@@ -143,8 +150,8 @@ public final class AstronomyEngineEphemeris implements EphemerisPort {
         return !at.isBefore(fromInclusive) && at.isBefore(toExclusive);
     }
 
-    private static void requireBodies(Set<Body> bodies) {
-        if (bodies.isEmpty() || !TARGETS.keySet().containsAll(bodies)) {
+    private static void requireBodies(Set<Body> bodies, Coverage coverage) {
+        if (bodies.isEmpty() || !coverage.bodies().containsAll(bodies)) {
             throw new IllegalArgumentException("At least one supported celestial body is required.");
         }
     }

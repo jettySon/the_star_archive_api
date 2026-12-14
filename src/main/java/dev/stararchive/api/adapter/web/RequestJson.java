@@ -4,12 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import dev.stararchive.api.application.calendar.CalendarDates;
 import dev.stararchive.api.application.chart.BirthInput;
 import dev.stararchive.api.application.chart.ChartPreviewService.TimePrecision;
+import dev.stararchive.api.application.port.EphemerisPort;
 import dev.stararchive.api.domain.CelestialPosition.Body;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -113,6 +115,32 @@ final class RequestJson {
         var endDate = localDate(query.getFirst("endDate"), "INVALID_DATE");
         var zone = regionZone(query.containsKey("timeZone") ? query.getFirst("timeZone") : "UTC");
         return new CalendarDates(startDate, endDate, zone);
+    }
+
+    static Set<Body> positionBodies(List<String> requested, EphemerisPort ephemeris) {
+        return requested == null ? Set.copyOf(ephemeris.coverage().bodies())
+                : skyBodies(requested, ephemeris.positionCoverage().bodies());
+    }
+
+    static Set<Body> chartBodies(JsonNode field, EphemerisPort ephemeris) {
+        if (field.isMissingNode()) {
+            return positionBodies(null, ephemeris);
+        }
+        if (!field.isArray() || field.isEmpty()) {
+            throw invalidBodies();
+        }
+        var requested = new ArrayList<String>();
+        for (var value : field) {
+            if (!value.isTextual()) {
+                throw invalidBodies();
+            }
+            requested.add(value.textValue());
+        }
+        return positionBodies(requested, ephemeris);
+    }
+
+    private static RequestProblem invalidBodies() {
+        return new RequestProblem("INVALID_BODIES", "Provide a nonempty array of body IDs.");
     }
 
     static Set<Body> skyBodies(List<String> requested, List<Body> supported) {

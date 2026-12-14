@@ -28,6 +28,11 @@ public final class ChartPreviewService {
 
     public TimedPreview timed(LocalDateTime local, ZoneId zone, ZoneOffset requestedOffset,
                               TimePrecision precision) {
+        return timed(local, zone, requestedOffset, precision, Set.copyOf(ephemeris.coverage().bodies()));
+    }
+
+    public TimedPreview timed(LocalDateTime local, ZoneId zone, ZoneOffset requestedOffset,
+                              TimePrecision precision, Set<Body> bodies) {
         var validOffsets = zone.getRules().getValidOffsets(local);
         if (validOffsets.isEmpty()) {
             throw new Rejection("NONEXISTENT_LOCAL_TIME", "The local time was skipped in this time zone.");
@@ -41,16 +46,16 @@ public final class ChartPreviewService {
 
         ZoneOffset offset = requestedOffset == null ? validOffsets.getFirst() : requestedOffset;
         Instant at = local.toInstant(offset);
-        var coverage = ephemeris.coverage();
+        var coverage = ephemeris.coverageForPositions(bodies);
         if (!coverage.includes(at)) {
             throw outsideCoverage();
         }
-        var positions = ephemeris.positionsAt(at, Set.copyOf(coverage.bodies()));
+        var positions = ephemeris.positionsAt(at, bodies);
         return new TimedPreview(precision, at, offset, coverage, positions);
     }
 
-    public DateOnlyPreview dateOnly(LocalDate date, ZoneId zone) {
-        var coverage = ephemeris.coverage();
+    public DateOnlyPreview dateOnly(LocalDate date, ZoneId zone, Set<Body> bodies) {
+        var coverage = ephemeris.coverageForPositions(bodies);
         var windows = checkedWindows(date, zone, coverage);
         var instants = new ArrayList<Instant>();
         for (var window : windows) {
@@ -64,11 +69,11 @@ public final class ChartPreviewService {
             }
         }
 
-        var bodies = Set.copyOf(coverage.bodies());
         var samples = instants.stream()
                 .flatMap(at -> ephemeris.positionsAt(at, bodies).stream())
                 .collect(Collectors.groupingBy(CelestialPosition::body));
         var ranges = coverage.bodies().stream()
+                .filter(bodies::contains)
                 .map(body -> sampledRange(body, samples.get(body)))
                 .toList();
 

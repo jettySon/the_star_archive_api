@@ -69,7 +69,7 @@ paths:
   /api/v1/sky:
     get:
       operationId: skyPositions
-      summary: Pilot geocentric ecliptic positions at a supplied instant
+      summary: Geocentric ecliptic positions at a supplied instant
       description: Use a general sky timestamp. The response contains computed coordinates and the supported range.
       parameters:
         - $ref: '#/components/parameters/SkyTimestamp'
@@ -78,14 +78,16 @@ paths:
           required: false
           style: form
           explode: true
-          description: Repeat the parameter once per requested body. Results use SUN, MOON, MERCURY order.
+          description: >-
+            Repeat once per requested body. Results use SUN, MOON, MERCURY, VENUS, MARS order.
+            Omitting the parameter selects SUN, MOON, MERCURY.
           schema:
             type: array
             uniqueItems: true
             minItems: 1
-            maxItems: 3
+            maxItems: 5
             items:
-              $ref: '#/components/schemas/SkyBody'
+              $ref: '#/components/schemas/PositionBody'
             default: [SUN, MOON, MERCURY]
       responses:
         '200':
@@ -263,7 +265,8 @@ paths:
       description: >
         The IANA time zone resolves the local birth date and time. Without a birth time,
         the preview returns UTC windows and sampled coordinate ranges. Request data is processed
-        in memory using local time zone rules and ephemeris.
+        in memory using local time zone rules and ephemeris. The optional bodies array limits
+        either response to the selected bodies. Omitting it selects SUN, MOON, MERCURY.
       requestBody:
         required: true
         content:
@@ -275,6 +278,8 @@ paths:
                 value: {birthDate: '2024-03-21', timeZone: Asia/Seoul, birthTime: '21:00'}
               dateOnly:
                 value: {birthDate: '2024-03-20', timeZone: UTC}
+              withVenusAndMars:
+                value: {birthDate: '2024-03-21', timeZone: Asia/Seoul, birthTime: '21:00', bodies: [VENUS, MARS]}
       responses:
         '200':
           description: Coordinates at the resolved instant or sampled ranges for the local date
@@ -905,6 +910,9 @@ components:
     SkyBody:
       type: string
       enum: [SUN, MOON, MERCURY]
+    PositionBody:
+      type: string
+      enum: [SUN, MOON, MERCURY, VENUS, MARS]
     SkyResponse:
       type: object
       additionalProperties: false
@@ -914,10 +922,17 @@ components:
           type: string
           format: date-time
         coverage:
-          $ref: '#/components/schemas/EphemerisCoverage'
+          $ref: '#/components/schemas/PositionCoverage'
         positions:
           $ref: '#/components/schemas/ComputedPositions'
     EphemerisCoverage:
+      allOf:
+        - $ref: '#/components/schemas/PositionCoverage'
+        - type: object
+          properties:
+            bodies:
+              const: [SUN, MOON, MERCURY]
+    PositionCoverage:
       type: object
       additionalProperties: false
       required: [fromInclusive, toExclusive, bodies, coordinateFrame, timeConvention, engine, engineVersion]
@@ -932,7 +947,10 @@ components:
           const: '2051-01-01T00:00:00Z'
         bodies:
           type: array
-          const: [SUN, MOON, MERCURY]
+          description: Venus or Mars selection expands the coverage metadata to the five validated position bodies.
+          enum:
+            - [SUN, MOON, MERCURY]
+            - [SUN, MOON, MERCURY, VENUS, MARS]
         coordinateFrame:
           type: string
           const: GEOCENTRIC_TRUE_ECLIPTIC_OF_DATE
@@ -948,7 +966,7 @@ components:
     ComputedPositions:
       type: array
       minItems: 1
-      maxItems: 3
+      maxItems: 5
       items:
         type: object
         additionalProperties: false
@@ -958,7 +976,7 @@ components:
             type: string
             format: date-time
           body:
-            $ref: '#/components/schemas/SkyBody'
+            $ref: '#/components/schemas/PositionBody'
           longitudeDeg:
             $ref: '#/components/schemas/EclipticLongitude'
           latitudeDeg:
@@ -1012,6 +1030,15 @@ components:
           description: For a repeated local time, select an offset from the error response.
           type: [string, 'null']
           pattern: '^(Z|[+-]\d{2}:\d{2}(:\d{2})?)$'
+        bodies:
+          type: array
+          description: Select bodies for the timed positions or sampled ranges.
+          minItems: 1
+          maxItems: 5
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/PositionBody'
+          default: [SUN, MOON, MERCURY]
     TimedChartPreview:
       type: object
       additionalProperties: false
@@ -1027,7 +1054,7 @@ components:
           type: string
           description: Offset used for the calculation, including offset seconds when applicable.
         coverage:
-          $ref: '#/components/schemas/EphemerisCoverage'
+          $ref: '#/components/schemas/PositionCoverage'
         positions:
           $ref: '#/components/schemas/ComputedPositions'
     DateOnlyChartPreview:
@@ -1039,7 +1066,7 @@ components:
           type: string
           const: DATE_ONLY
         coverage:
-          $ref: '#/components/schemas/EphemerisCoverage'
+          $ref: '#/components/schemas/PositionCoverage'
         timeWindows:
           type: array
           minItems: 1
@@ -1064,8 +1091,8 @@ components:
           description: Number of sampled instants per body, including the final millisecond in each window.
         sampledRanges:
           type: array
-          minItems: 3
-          maxItems: 3
+          minItems: 1
+          maxItems: 5
           description: Coordinate ranges observed at sampled instants.
           items:
             type: object
@@ -1073,7 +1100,7 @@ components:
             required: [body, longitudeArc, latitudeRange]
             properties:
               body:
-                $ref: '#/components/schemas/SkyBody'
+                $ref: '#/components/schemas/PositionBody'
               longitudeArc:
                 type: object
                 additionalProperties: false
@@ -1114,6 +1141,9 @@ components:
           type: string
           enum:
             - INVALID_REQUEST
+            - INVALID_BODIES
+            - UNSUPPORTED_BODY
+            - DUPLICATE_BODY
             - INVALID_BIRTH_DATE
             - INVALID_BIRTH_TIME
             - INVALID_TIME_ZONE

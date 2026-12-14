@@ -71,6 +71,22 @@ class SkyContractTest {
         assertThat(positions.get(1).path("body").asText()).isEqualTo("MERCURY");
     }
 
+    @Test
+    void venusAndMarsAreReturnedOnlyWhenSelected() {
+        var response = sky("at=2024-03-21T12:00:00Z&bodies=MARS&bodies=VENUS&bodies=MOON");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        var expanded = response.getBody();
+        var legacy = sky("at=2024-03-21T12:00:00Z").getBody();
+        assertThat(expanded.path("positions")).extracting(position -> position.path("body").asText())
+                .containsExactly("MOON", "VENUS", "MARS");
+        assertThat(expanded.path("coverage").path("bodies")).extracting(JsonNode::asText)
+                .containsExactly("SUN", "MOON", "MERCURY", "VENUS", "MARS");
+        assertThat(expanded.path("positions").get(0)).isEqualTo(legacy.path("positions").get(1));
+        assertThat(sky("at=2024-03-21T12:00:00Z&bodies=MOON").getBody().path("coverage"))
+                .isEqualTo(legacy.path("coverage"));
+    }
+
     @ParameterizedTest
     @CsvSource({
             "1900-01-01T09:00:00%2B09:00,1900-01-01T00:00:00Z",
@@ -94,7 +110,7 @@ class SkyContractTest {
             "at=2024-03-21T12:00:00Z&at=2024-03-21T12:00:00Z, INVALID_TIMESTAMP",
             "at=1899-12-31T23:59:59.999Z, TIMESTAMP_OUT_OF_RANGE",
             "at=2051-01-01T09:00:00%2B09:00, TIMESTAMP_OUT_OF_RANGE",
-            "at=2024-03-21T12:00:00Z&bodies=VENUS, UNSUPPORTED_BODY",
+            "at=2024-03-21T12:00:00Z&bodies=JUPITER, UNSUPPORTED_BODY",
             "at=2024-03-21T12:00:00Z&bodies=, UNSUPPORTED_BODY",
             "at=2024-03-21T12:00:00Z&bodies=SUN&bodies=SUN, DUPLICATE_BODY"
     })

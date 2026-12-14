@@ -3,6 +3,7 @@ package dev.stararchive.api.contract;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,45 @@ class ChartPreviewContractTest {
         assertThat(chart.path("coverage")).isEqualTo(sky.getBody().path("coverage"));
         assertThat(chart.path("positions")).isEqualTo(sky.getBody().path("positions"));
         assertThat(chart.has("timeWindows")).isFalse();
+    }
+
+    @Test
+    void timedPreviewReturnsTheRequestedVenusAndMarsPositions() {
+        var input = Map.of("birthDate", "2024-03-21", "birthTime", "21:00", "timeZone", "Asia/Seoul",
+                "bodies", List.of("MARS", "VENUS"));
+        var chart = ok(preview(input), "MINUTE");
+        var sky = http.getForEntity("/api/v1/sky?at=2024-03-21T12:00:00Z&bodies=VENUS&bodies=MARS", JsonNode.class);
+        assertThat(sky.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(chart.path("positions")).isEqualTo(sky.getBody().path("positions"));
+        assertThat(chart.path("coverage")).isEqualTo(sky.getBody().path("coverage"));
+        assertThat(chart.path("positions")).extracting(position -> position.path("body").asText())
+                .containsExactly("VENUS", "MARS");
+    }
+
+    @Test
+    void dateOnlySamplesOnlyTheSelectedBodiesWithoutChangingTheTimeWindow() {
+        var chart = ok(preview(Map.of("birthDate", "2024-11-03", "timeZone", "America/New_York",
+                "bodies", List.of("MARS", "MOON", "VENUS"))), "DATE_ONLY");
+        var defaults = ok(preview(Map.of("birthDate", "2024-11-03", "timeZone", "America/New_York")), "DATE_ONLY");
+        assertThat(chart.path("timeWindows")).isEqualTo(defaults.path("timeWindows"));
+        assertThat(chart.path("sampleCount").asInt()).isEqualTo(101);
+        assertThat(chart.path("sampledRanges")).extracting(range -> range.path("body").asText())
+                .containsExactly("MOON", "VENUS", "MARS");
+        assertThat(chart.path("sampledRanges").get(0)).isEqualTo(defaults.path("sampledRanges").get(1));
+        assertThat(chart.path("coverage").path("bodies")).extracting(JsonNode::asText)
+                .containsExactly("SUN", "MOON", "MERCURY", "VENUS", "MARS");
+        assertThat(chart.has("at")).isFalse();
+        assertThat(chart.has("positions")).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"[]|INVALID_BODIES", "null|INVALID_BODIES", "123|INVALID_BODIES",
+            "[123]|INVALID_BODIES", "[\"JUPITER\"]|UNSUPPORTED_BODY", "[\"MARS\",\"MARS\"]|DUPLICATE_BODY"},
+            delimiter = '|')
+    void rejectsInvalidBodySelections(String bodies, String error) {
+        badRequest(preview("""
+                {"birthDate":"2024-03-21","timeZone":"UTC","bodies":%s}
+                """.formatted(bodies)), error);
     }
 
     @Test

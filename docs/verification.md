@@ -5,7 +5,7 @@
 | 변경 | 필요한 명령 | 확인할 결과 |
 | --- | --- | --- |
 | Java·포트·패키지·fixture | `./scripts/harness.sh verify` | 컴파일·아키텍처·fixture·HTTP 통과, jar 생성 |
-| 좌표 계산·기준 자료 | `./scripts/harness.sh verify --offline` | 의존성 준비 후 원본 해시, 표본, 황경 허용 오차 검사. [검증 범위](decisions/0003-sky-api-pilot.md) |
+| 좌표 계산·기준 자료 | `./scripts/harness.sh verify --offline` | 의존성 준비 후 원본 해시와 표본을 확인하고 황경·황위의 적용 기준을 검사한다. [검증 범위](decisions/0003-sky-api-pilot.md) |
 | 달 위상·트랜짓 | `./scripts/harness.sh verify --offline` | USNO·JPL 기준 자료, 각거리와 허용 오차 경계 검사 |
 | 달 위상 캘린더 | `./scripts/harness.sh verify --offline` 및 `smoke` | USNO 시각 24개 대조, 현지 날짜 경계, 빈 일정, 조회 제한과 패키지 HTTP 응답 |
 | 별자리 진입·역행 캘린더 | `./scripts/harness.sh verify --offline` 및 `smoke` | JPL 황경 표본으로 얻은 진입·정지점 5개, 0° 경계, 역행 중 이전 궁 진입, 조회 범위에 맞춘 역행 구간 |

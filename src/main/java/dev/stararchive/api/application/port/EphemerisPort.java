@@ -13,6 +13,16 @@ import java.util.Set;
 public interface EphemerisPort {
     Coverage coverage();
 
+    /** Full coordinate coverage, including bodies available only by explicit request. */
+    default Coverage positionCoverage() {
+        return coverage();
+    }
+
+    default Coverage coverageForPositions(Set<Body> bodies) {
+        var defaults = coverage();
+        return defaults.bodies().containsAll(bodies) ? defaults : positionCoverage();
+    }
+
     List<CelestialPosition> positionsAt(Instant at, Set<Body> bodies);
 
     LunarPhase lunarPhaseAt(Instant at);

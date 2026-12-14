@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Test;
 class HorizonsAccuracyTest {
     private static final double ARCSECONDS_PER_DEGREE = 3600;
     private static final double MAX_LONGITUDE_ERROR_ARCSECONDS = 60;
+    private static final double MAX_NEW_BODY_LATITUDE_ERROR_ARCSECONDS = 60;
+    private static final Set<Body> ORIGINAL_TARGETS = Set.of(Body.Sun, Body.Moon, Body.Mercury);
     private static final double SECONDS_PER_DAY = 86400;
     private static final DateTimeFormatter HORIZONS_DATE =
             DateTimeFormatter.ofPattern("uuuu-MMM-dd HH:mm:ss.SSS", Locale.ENGLISH);
@@ -36,20 +38,25 @@ class HorizonsAccuracyTest {
 
     @Test
     void comparesGeocentricCoordinatesWithFrozenJplSamples() throws Exception {
-        compareSeries("", 12);
+        compareSeries("", 12, ORIGINAL_TARGETS);
     }
 
     @Test
     void exercisesAdapterAtAdditionalInstantsThrough2050() throws Exception {
-        compareSeries("sky-pilot/", 18);
+        compareSeries("sky-pilot/", 18, ORIGINAL_TARGETS);
     }
 
-    private void compareSeries(String directory, int samplesPerBody) throws Exception {
+    @Test
+    void validatesVenusAndMarsLongitudeAndLatitudeThrough2050() throws Exception {
+        compareSeries("venus-mars/", 24, Set.of(Body.Venus, Body.Mars));
+    }
+
+    private void compareSeries(String directory, int samplesPerBody, Set<Body> targets) throws Exception {
         var manifest = mapper.readTree(read(directory + "requests.json"));
         Instant.parse(manifest.required("retrievedAtUtc").asText());
         var requests = manifest.required("requests");
         assertThat(requests.isArray()).isTrue();
-        assertThat(requests).hasSize(3);
+        assertThat(requests).hasSize(targets.size());
         Set<Body> bodies = EnumSet.noneOf(Body.class);
         Set<Instant> comparisonTimes = new HashSet<>();
 
@@ -77,6 +84,10 @@ class HorizonsAccuracyTest {
                 comparisonTimes.addAll(uniqueTimes);
             }
             assertThat(uniqueTimes).containsExactlyInAnyOrderElementsOf(comparisonTimes);
+            if (body == Body.Venus || body == Body.Mars) {
+                assertThat(uniqueTimes).contains(ephemeris.positionCoverage().fromInclusive(),
+                        ephemeris.positionCoverage().toExclusive().minusSeconds(1));
+            }
             if (body == Body.Sun) {
                 assertThat(references).anyMatch(position -> position.longitudeDeg() > 359);
                 assertThat(references).anyMatch(position -> position.longitudeDeg() < 2);
@@ -126,6 +137,10 @@ class HorizonsAccuracyTest {
                             body, reference.at(), longitudeError, alignedError, libraryTtMinusUt, reference.tdbMinusUt());
                 }
                 assertThat(latitudeError).as("%s at %s, latitude error (arcsec)", body, reference.at()).isFinite();
+                if (body == Body.Venus || body == Body.Mars) {
+                    assertThat(latitudeError).as("%s at %s, positions API latitude error (arcsec)", body, reference.at())
+                            .isLessThanOrEqualTo(MAX_NEW_BODY_LATITUDE_ERROR_ARCSECONDS);
+                }
                 longitudeErrors.add(longitudeError);
                 maxLatitudeError = Math.max(maxLatitudeError, latitudeError);
             }
@@ -139,7 +154,7 @@ class HorizonsAccuracyTest {
                     body, references.size(), medianLongitudeError, longitudeErrors.getLast(),
                     maxLatitudeError, maxAlignedLongitudeError, aboveThreshold);
         }
-        assertThat(bodies).containsExactlyInAnyOrder(Body.Sun, Body.Moon, Body.Mercury);
+        assertThat(bodies).containsExactlyInAnyOrderElementsOf(targets);
     }
 
     private static double longitudeErrorArcseconds(double actual, double reference) {

@@ -4,11 +4,9 @@ import dev.stararchive.api.adapter.web.RequestJson.RequestProblem;
 import dev.stararchive.api.application.port.EphemerisPort;
 import dev.stararchive.api.application.port.EphemerisPort.Coverage;
 import dev.stararchive.api.domain.CelestialPosition;
-import dev.stararchive.api.domain.CelestialPosition.Body;
 import dev.stararchive.api.domain.LunarPhase.Phase;
 import java.time.Instant;
 import java.util.List;
-import java.util.Set;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,11 +38,11 @@ public final class SkyController {
             return outsideCoverage(coverage);
         }
 
-        Set<Body> bodies = RequestJson.skyBodies(query.get("bodies"), coverage.bodies());
+        var bodies = RequestJson.positionBodies(query.get("bodies"), ephemeris);
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(new SkyResponse(at, coverage, ephemeris.positionsAt(at, bodies)));
+                .body(new SkyResponse(at, ephemeris.coverageForPositions(bodies), ephemeris.positionsAt(at, bodies)));
     }
 
     @GetMapping("/api/v1/sky/moon-phase")
