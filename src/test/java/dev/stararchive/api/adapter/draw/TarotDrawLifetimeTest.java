@@ -9,6 +9,7 @@ import dev.stararchive.api.application.draw.TarotDrawService.Failure;
 import dev.stararchive.api.application.draw.TarotDrawService.Rejection;
 import dev.stararchive.api.domain.TarotDeck;
 import dev.stararchive.api.domain.TarotDrawSession.Card;
+import dev.stararchive.api.domain.TarotOrientation;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,12 +18,34 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 class TarotDrawLifetimeTest {
+    private TarotDeck loadDeck() throws Exception {
+        try (var json = getClass().getResourceAsStream("/tarot/star-archive-1.json")) {
+            return JsonMapper.builder().build().readValue(json, TarotDeck.class);
+        }
+    }
+
+    @Test
+    void assignsReversedBelowThirtyPercentAndUprightAtTheBoundaryWithoutQuotas() throws Exception {
+        var deck = loadDeck();
+        for (double sample : new double[]{Math.nextDown(0.3), 0.3}) {
+            var random = new Random(37) {
+                @Override
+                public double nextDouble() {
+                    return sample;
+                }
+            };
+            var store = new InMemoryTarotDrawSessionStore();
+            var clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+            var created = new TarotDrawService(deck, clock, random, store).create();
+            var hidden = store.findActive(created.sessionId(), clock.instant()).orElseThrow();
+            assertThat(hidden.layout()).extracting(Card::orientation)
+                    .containsOnly(sample < 0.3 ? TarotOrientation.REVERSED : TarotOrientation.UPRIGHT);
+        }
+    }
+
     @Test
     void fixesAllHiddenCardsAndExpiresAtTheRecordedInstant() throws Exception {
-        TarotDeck deck;
-        try (var json = getClass().getResourceAsStream("/tarot/star-archive-1.json")) {
-            deck = JsonMapper.builder().build().readValue(json, TarotDeck.class);
-        }
+        var deck = loadDeck();
         var store = new InMemoryTarotDrawSessionStore();
         var now = Instant.parse("2026-12-08T03:00:00.123Z");
         var clock = Clock.fixed(now, ZoneOffset.UTC);

@@ -18,6 +18,8 @@ import java.util.random.RandomGenerator;
 public final class TarotDrawService {
     static final Duration SESSION_LIFETIME = Duration.ofMinutes(30);
 
+    private static final double REVERSED_PROBABILITY = 0.30;
+
     private final TarotDeck deck;
     private final Clock clock;
     private final RandomGenerator random;
@@ -41,7 +43,9 @@ public final class TarotDrawService {
     static List<Card> shuffledLayout(TarotDeck deck, RandomGenerator random) {
         var layout = new ArrayList<Card>(TarotDeck.CARD_COUNT);
         for (var cardId : deck.cardIds()) {
-            layout.add(new Card(cardId, random.nextBoolean() ? TarotOrientation.UPRIGHT : TarotOrientation.REVERSED));
+            var orientation = random.nextDouble() < REVERSED_PROBABILITY
+                    ? TarotOrientation.REVERSED : TarotOrientation.UPRIGHT;
+            layout.add(new Card(cardId, orientation));
         }
         Collections.shuffle(layout, random);
         return layout;
